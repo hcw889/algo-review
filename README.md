@@ -7,6 +7,7 @@
 ## 기술 구성
 
 - React 19, TypeScript 7, Vite 8
+- 화면 이동: React Router 7
 - Firebase Authentication(이메일/비밀번호), Cloud Firestore
 - 린트: oxlint
 
@@ -30,6 +31,16 @@ cp .env.example .env.local
 | `VITE_FIREBASE_AUTH_DOMAIN` | `authDomain` |
 | `VITE_FIREBASE_PROJECT_ID` | `projectId` |
 | `VITE_FIREBASE_APP_ID` | `appId` |
+
+## Firebase 콘솔 설정
+
+새 Firebase 프로젝트로 재현할 때는 콘솔에서 아래처럼 설정합니다.
+
+1. 프로젝트를 만들고 웹 앱을 등록합니다. 웹 앱 설정값 4개를 `.env.local`에 넣습니다.
+2. Authentication > 로그인 방법에서 이메일/비밀번호를 사용 설정합니다.
+3. Firestore Database를 Standard 버전, 프로덕션 모드로 만듭니다. 이 프로젝트는 위치를 `asia-northeast3`(서울)로 정했습니다. 위치는 만든 뒤 바꿀 수 없습니다.
+
+보안 규칙(Rules)은 Rules를 작성하는 단계에서 저장소에 추가하고 반영 방법을 적습니다.
 
 ## 명령
 

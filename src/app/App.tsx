@@ -1,9 +1,27 @@
+import { Navigate, Route, Routes } from 'react-router'
+import HomePage from '../ui/pages/HomePage.tsx'
+import LoginPage from '../ui/pages/LoginPage.tsx'
+import SignupPage from '../ui/pages/SignupPage.tsx'
+import { useCurrentUser } from './authContext.ts'
+
 function App() {
+  const user = useCurrentUser()
+
+  if (user === undefined) {
+    return (
+      <main className="app">
+        <p className="status">로그인 상태를 확인하고 있습니다...</p>
+      </main>
+    )
+  }
+
   return (
-    <main className="app">
-      <h1>알고리즘 문제 복습 관리</h1>
-      <p>로그인 기능을 준비하고 있습니다.</p>
-    </main>
+    <Routes>
+      <Route path="/login" element={user ? <Navigate to="/" replace /> : <LoginPage />} />
+      <Route path="/signup" element={user ? <Navigate to="/" replace /> : <SignupPage />} />
+      <Route path="/" element={user ? <HomePage user={user} /> : <Navigate to="/login" replace />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   )
 }
 
