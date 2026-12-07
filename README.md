@@ -55,6 +55,15 @@ cp .env.example .env.local
 - 하위 경로에 배포할 때만 `VITE_BASE_PATH=/경로/ npm run build`처럼 기본 경로를 지정합니다. 지정하지 않으면 `/`입니다.
 - 테스트 명령은 단위 테스트를 추가할 때 적습니다.
 
+## CI
+
+GitHub Actions(`.github/workflows/ci.yml`)가 main에 push할 때와 Pull Request마다 타입 검사, 린트, 빌드를 차례로 실행합니다. 빌드에 필요한 Firebase 설정값은 저장소의 Settings > Secrets and variables > Actions에 아래 이름으로 넣습니다. 값은 `.env.local`과 같습니다.
+
+- `VITE_FIREBASE_API_KEY`
+- `VITE_FIREBASE_AUTH_DOMAIN`
+- `VITE_FIREBASE_PROJECT_ID`
+- `VITE_FIREBASE_APP_ID`
+
 ## 배포
 
 JCloud 서버의 Nginx로 배포합니다. 절차와 주소는 배포 단계에서 적습니다.
