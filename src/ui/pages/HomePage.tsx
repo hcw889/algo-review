@@ -1,41 +1,14 @@
-import { useState } from 'react'
-import { signOut, type User } from 'firebase/auth'
-import { auth } from '../../data/firebase/firebase.ts'
-import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
+import { Link } from 'react-router'
 
-interface HomePageProps {
-  user: User
-}
-
-function HomePage({ user }: HomePageProps) {
-  const [errorMessage, setErrorMessage] = useState('')
-
-  async function handleLogout() {
-    try {
-      await signOut(auth)
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error))
-    }
-  }
-
+function HomePage() {
   return (
-    <main className="app">
-      <header className="app-header">
-        <h1>알고리즘 문제 복습 관리</h1>
-        <div className="user-menu">
-          <span>{user.email}</span>
-          <button type="button" onClick={handleLogout}>
-            로그아웃
-          </button>
-        </div>
-      </header>
-      {errorMessage !== '' && (
-        <p className="error" role="alert">
-          {errorMessage}
-        </p>
-      )}
-      <p>오늘 복습할 문제 목록은 다음 단계에서 만듭니다.</p>
-    </main>
+    <section>
+      <h2>오늘의 복습</h2>
+      <p>
+        오늘 복습할 문제 목록은 다음 단계에서 만듭니다. 등록한 문제는 <Link to="/problems">문제 목록</Link>에서 볼 수
+        있습니다.
+      </p>
+    </section>
   )
 }
 
