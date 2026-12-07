@@ -39,8 +39,9 @@ cp .env.example .env.local
 1. 프로젝트를 만들고 웹 앱을 등록합니다. 웹 앱 설정값 4개를 `.env.local`에 넣습니다.
 2. Authentication > 로그인 방법에서 이메일/비밀번호를 사용 설정합니다.
 3. Firestore Database를 Standard 버전, 프로덕션 모드로 만듭니다. 이 프로젝트는 위치를 `asia-northeast3`(서울)로 정했습니다. 위치는 만든 뒤 바꿀 수 없습니다.
+4. Firestore Database > 규칙 탭에 저장소의 `firestore.rules` 내용을 붙여 넣고 게시합니다. 규칙 파일을 바꾸면 같은 방법으로 다시 게시합니다.
 
-보안 규칙(Rules)은 Rules를 작성하는 단계에서 저장소에 추가하고 반영 방법을 적습니다.
+데이터 구조, 접근 권한, Rules의 핵심은 [docs/data-and-rules.md](docs/data-and-rules.md)에 정리했습니다. `firebase.json`은 Firebase CLI가 규칙 파일 위치와 에뮬레이터 포트를 읽는 설정이며, 에뮬레이터 테스트를 추가할 때 씁니다.
 
 ## 명령
 
