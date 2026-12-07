@@ -1,0 +1,58 @@
+export type Platform = 'boj' | 'programmers' | 'codeforces'
+export type ProblemState = 'unsolved' | 'solved' | 'reviewing' | 'mastered'
+export type ReviewResult = 'self' | 'hint' | 'solution' | 'fail'
+
+export interface Review {
+  result: ReviewResult
+  minutes: number
+  reviewedAt: Date
+}
+
+export interface Problem {
+  key: string
+  platform: Platform
+  number: string
+  title: string
+  tags: string[]
+  memo: string
+  state: ProblemState
+  step: number
+  nextReviewAt: Date | null
+  reviews: Review[]
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface ProblemInput {
+  platform: Platform
+  number: string
+  title: string
+  tags: string[]
+  memo: string
+}
+
+export const PLATFORMS: Platform[] = ['boj', 'programmers', 'codeforces']
+
+export const PLATFORM_LABELS = {
+  boj: '백준',
+  programmers: '프로그래머스',
+  codeforces: 'Codeforces',
+}
+
+export const NUMBER_EXAMPLES = {
+  boj: '1000',
+  programmers: '42576',
+  codeforces: '1234A',
+}
+
+export const STATE_LABELS = {
+  unsolved: '미해결',
+  solved: '해결',
+  reviewing: '복습 중',
+  mastered: '숙달',
+}
+
+// 같은 문제가 같은 문서가 되도록 플랫폼과 번호로 문서 ID를 만듭니다.
+export function makeProblemKey(platform: Platform, number: string): string {
+  return `${platform}-${number}`
+}
