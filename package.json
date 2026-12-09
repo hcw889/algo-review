@@ -11,7 +11,8 @@
     "typecheck": "tsc -b",
     "lint": "oxlint",
     "build": "node scripts/check-env.mjs && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run"
   },
   "dependencies": {
     "firebase": "12.19.0",
@@ -26,6 +27,7 @@
     "@vitejs/plugin-react": "6.1.2",
     "oxlint": "1.95.0",
     "typescript": "7.0.2",
-    "vite": "8.3.3"
+    "vite": "8.3.3",
+    "vitest": "5.1.2"
   }
 }
