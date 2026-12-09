@@ -10,6 +10,7 @@
 - 화면 이동: React Router 7
 - Firebase Authentication(이메일/비밀번호), Cloud Firestore
 - 린트: oxlint
+- 테스트: Vitest
 
 ## 필요한 환경
 
@@ -50,15 +51,15 @@ cp .env.example .env.local
 | `npm run dev` | 개발 서버 실행 (http://localhost:5173) |
 | `npm run typecheck` | 타입 검사 |
 | `npm run lint` | 린트 |
+| `npm test` | 단위 테스트(Vitest). `tests/unit/`의 테스트가 Firebase 없이 `src/domain/`의 규칙을 검사 |
 | `npm run build` | Firebase 설정값을 확인한 뒤 `dist/`에 빌드. 값이 비었거나 `YOUR_`로 시작하는 예시값이면 멈춤 |
 | `npm run preview` | 빌드 결과 미리 보기 |
 
 - 하위 경로에 배포할 때만 `VITE_BASE_PATH=/경로/ npm run build`처럼 기본 경로를 지정합니다. 지정하지 않으면 `/`입니다.
-- 테스트 명령은 단위 테스트를 추가할 때 적습니다.
 
 ## CI
 
-GitHub Actions(`.github/workflows/ci.yml`)가 main에 push할 때와 Pull Request마다 타입 검사, 린트, 빌드를 차례로 실행합니다. 빌드에 필요한 Firebase 설정값은 저장소의 Settings > Secrets and variables > Actions에 아래 이름으로 넣습니다. 값은 `.env.local`과 같습니다.
+GitHub Actions(`.github/workflows/ci.yml`)가 main에 push할 때와 Pull Request마다 타입 검사, 린트, 단위 테스트, 빌드를 차례로 실행합니다. 빌드에 필요한 Firebase 설정값은 저장소의 Settings > Secrets and variables > Actions에 아래 이름으로 넣습니다. 값은 `.env.local`과 같습니다.
 
 - `VITE_FIREBASE_API_KEY`
 - `VITE_FIREBASE_AUTH_DOMAIN`
