@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router'
 import { signOut } from 'firebase/auth'
-import { auth } from '../../data/firebase/firebase.ts'
+import FirebaseClient from '../../data/firebase/FirebaseClient.ts'
 import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
 import { useCurrentUser } from '../../app/authContext.ts'
 
@@ -11,7 +11,7 @@ function AppLayout() {
 
   async function handleLogout() {
     try {
-      await signOut(auth)
+      await signOut(FirebaseClient.getInstance().auth)
     } catch (error) {
       setErrorMessage(getErrorMessage(error))
     }

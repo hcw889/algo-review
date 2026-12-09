@@ -1,7 +1,7 @@
 import { useState, type SubmitEvent } from 'react'
 import { Link } from 'react-router'
 import { createUserWithEmailAndPassword } from 'firebase/auth'
-import { auth } from '../../data/firebase/firebase.ts'
+import FirebaseClient from '../../data/firebase/FirebaseClient.ts'
 import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
 
 // Firebase Authentication의 기본 최소 비밀번호 길이와 맞춥니다.
@@ -39,7 +39,7 @@ function SignupPage() {
     setSubmitting(true)
     try {
       // 가입에 성공하면 Firebase가 바로 로그인 상태로 바꾸므로 App이 홈 화면으로 보냅니다.
-      await createUserWithEmailAndPassword(auth, email.trim(), password)
+      await createUserWithEmailAndPassword(FirebaseClient.getInstance().auth, email.trim(), password)
     } catch (error) {
       setErrorMessage(getErrorMessage(error))
       setSubmitting(false)
