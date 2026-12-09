@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   check:
-    name: 타입 검사, 린트, 빌드
+    name: 타입 검사, 린트, 테스트, 빌드
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -29,6 +29,9 @@ jobs:
 
       - name: 린트
         run: npm run lint
+
+      - name: 단위 테스트
+        run: npm test
 
       - name: 빌드
         run: npm run build
