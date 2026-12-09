@@ -230,6 +230,29 @@ legend {
   font-size: 0.9rem;
 }
 
+.page-message {
+  margin: 0 0 12px;
+}
+
+.count {
+  margin: 0 0 8px;
+  color: #57606a;
+}
+
+.overdue {
+  color: #cf222e;
+  font-weight: 600;
+}
+
+button.small {
+  padding: 2px 10px;
+  font-size: 0.85rem;
+}
+
+.problem-item .review-form {
+  margin-top: 12px;
+}
+
 .auth-switch {
   text-align: center;
 }
