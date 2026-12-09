@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Problem } from '../../src/domain/problem/problem.ts'
 import { nextReviewDate } from '../../src/domain/review/schedule.ts'
+import MemoryProblemRepository from '../../src/data/memory/MemoryProblemRepository.ts'
 import MemoryRepositoryFactory from '../../src/data/memory/MemoryRepositoryFactory.ts'
 import StudyFacade, { type ProblemFormValues } from '../../src/services/StudyFacade.ts'
 
@@ -45,6 +46,15 @@ describe('StudyFacade 등록과 수정', () => {
     expect(saved.title).toBe('Watermelon')
     expect(saved.tags).toEqual(['dp', '수학'])
     expect(await facade.getProblems()).toHaveLength(1)
+  })
+
+  it('검사를 통과한 뒤 저장하기 전에 같은 문제가 생겨도 중복으로 안내한다', async () => {
+    await facade.registerProblem(values)
+    // 다른 창에서 막 등록한 것처럼 중복 검사 단계에서만 문제가 없다고 보이게 합니다.
+    const findByKey = vi.spyOn(MemoryProblemRepository.prototype, 'findByKey').mockResolvedValueOnce(null)
+    expect(await facade.registerProblem(values)).toBe('이미 등록된 문제입니다. (boj-1000)')
+    expect(findByKey).toHaveBeenCalledTimes(1)
+    findByKey.mockRestore()
   })
 
   it('숙달되지 않은 문제는 제목, 태그, 메모를 고치고, 잘못된 입력은 저장하지 않는다', async () => {
