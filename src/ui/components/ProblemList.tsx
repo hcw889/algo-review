@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import { PLATFORM_LABELS, STATE_LABELS, type Problem } from '../../domain/problem/problem.ts'
 
 interface ProblemListProps {
@@ -13,7 +14,9 @@ function ProblemList({ problems }: ProblemListProps) {
             <span className="problem-number">
               {PLATFORM_LABELS[problem.platform]} {problem.number}
             </span>
-            <strong>{problem.title}</strong>
+            <Link to={`/problems/${problem.key}`} className="problem-title">
+              {problem.title}
+            </Link>
           </div>
           <div className="problem-meta">
             <span className={`state state-${problem.state}`}>{STATE_LABELS[problem.state]}</span>

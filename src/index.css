@@ -63,6 +63,23 @@ button:disabled {
   cursor: default;
 }
 
+button.danger {
+  background-color: #cf222e;
+}
+
+button.secondary {
+  color: #1f2328;
+  background-color: #eaeef2;
+}
+
+.button-link {
+  padding: 8px 14px;
+  color: #ffffff;
+  text-decoration: none;
+  background-color: #1f6feb;
+  border-radius: 6px;
+}
+
 .status {
   color: #57606a;
   text-align: center;
@@ -192,8 +209,48 @@ button:disabled {
 }
 
 .problem-number {
+  margin: 0;
   color: #57606a;
   font-size: 0.9rem;
+}
+
+.problem-title {
+  color: #1f2328;
+  font-weight: 600;
+}
+
+.problem-detail {
+  display: grid;
+  grid-template-columns: 6rem 1fr;
+  gap: 8px 12px;
+  margin: 0 0 24px;
+  padding: 16px;
+  background-color: #ffffff;
+  border: 1px solid #d0d7de;
+  border-radius: 8px;
+}
+
+.problem-detail dt {
+  color: #57606a;
+}
+
+.problem-detail dd {
+  margin: 0;
+}
+
+.memo {
+  white-space: pre-wrap;
+}
+
+.confirm-box {
+  padding: 16px;
+  background-color: #ffebe9;
+  border: 1px solid #ffcecb;
+  border-radius: 8px;
+}
+
+.confirm-box p {
+  margin: 0 0 12px;
 }
 
 .problem-meta {

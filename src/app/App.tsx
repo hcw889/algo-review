@@ -3,6 +3,8 @@ import AppLayout from '../ui/components/AppLayout.tsx'
 import HomePage from '../ui/pages/HomePage.tsx'
 import LoginPage from '../ui/pages/LoginPage.tsx'
 import ProblemCreatePage from '../ui/pages/ProblemCreatePage.tsx'
+import ProblemDetailPage from '../ui/pages/ProblemDetailPage.tsx'
+import ProblemEditPage from '../ui/pages/ProblemEditPage.tsx'
 import ProblemListPage from '../ui/pages/ProblemListPage.tsx'
 import SignupPage from '../ui/pages/SignupPage.tsx'
 import { useCurrentUser } from './authContext.ts'
@@ -27,6 +29,8 @@ function App() {
         <Route path="/" element={<HomePage />} />
         <Route path="/problems" element={<ProblemListPage />} />
         <Route path="/problems/new" element={<ProblemCreatePage />} />
+        <Route path="/problems/:problemKey" element={<ProblemDetailPage />} />
+        <Route path="/problems/:problemKey/edit" element={<ProblemEditPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
