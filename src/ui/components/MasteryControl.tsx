@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Problem } from '../../domain/problem/problem.ts'
 import { canMarkMastered } from '../../domain/problem/problemRules.ts'
-import { markMastered } from '../../data/firestore/problemStore.ts'
+import { repositoryFactory } from '../../app/repositories.ts'
 import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
 import { useCurrentUser } from '../../app/authContext.ts'
 
@@ -23,7 +23,7 @@ function MasteryControl({ problem, onMastered }: MasteryControlProps) {
     setErrorMessage('')
     setSaving(true)
     try {
-      await markMastered(user.uid, problem.key)
+      await repositoryFactory.createProblemRepository(user.uid).markMastered(problem.key)
       onMastered({ ...problem, state: 'mastered', nextReviewAt: null })
     } catch (error) {
       setErrorMessage(`숙달로 바꾸지 못했습니다. ${getErrorMessage(error)}`)

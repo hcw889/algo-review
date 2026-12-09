@@ -2,8 +2,7 @@ import { useState, type SubmitEvent } from 'react'
 import { RESULT_LABELS, REVIEW_RESULTS, type Problem, type ReviewResult } from '../../domain/problem/problem.ts'
 import { applyReview } from '../../domain/problem/problemRules.ts'
 import { parseMinutes } from '../../domain/review/reviewInput.ts'
-import { saveReview } from '../../data/firestore/problemStore.ts'
-import { fetchScheduleType } from '../../data/firestore/userSettingsStore.ts'
+import { repositoryFactory } from '../../app/repositories.ts'
 import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
 import { useCurrentUser } from '../../app/authContext.ts'
 
@@ -38,9 +37,9 @@ function ReviewForm({ problem, onSaved }: ReviewFormProps) {
     setSubmitting(true)
     try {
       // 설정을 바꾼 직후에도 맞게 계산하도록 기록할 때마다 복습 방식을 읽습니다.
-      const scheduleType = await fetchScheduleType(user.uid)
+      const scheduleType = await repositoryFactory.createSettingsRepository(user.uid).getScheduleType()
       const changes = applyReview(problem, { result, minutes, reviewedAt: new Date() }, scheduleType)
-      await saveReview(user.uid, problem.key, changes)
+      await repositoryFactory.createProblemRepository(user.uid).saveReview(problem.key, changes)
       onSaved({ ...problem, ...changes })
       setResult('')
       setMinutesText('')

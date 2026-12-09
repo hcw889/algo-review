@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import { PLATFORM_LABELS, type Problem, type ProblemChanges } from '../../domain/problem/problem.ts'
 import { parseTags, validateProblemInput } from '../../domain/problem/problemInput.ts'
 import { canEditDetails } from '../../domain/problem/problemRules.ts'
-import { updateProblem } from '../../data/firestore/problemStore.ts'
+import { repositoryFactory } from '../../app/repositories.ts'
 import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
 import { useCurrentUser } from '../../app/authContext.ts'
 
@@ -42,7 +42,7 @@ function ProblemEditForm({ problem }: ProblemEditFormProps) {
     setErrorMessage('')
     setSubmitting(true)
     try {
-      await updateProblem(user.uid, problem.key, changes)
+      await repositoryFactory.createProblemRepository(user.uid).update(problem.key, changes)
       navigate(`/problems/${problem.key}`)
     } catch (error) {
       setErrorMessage(`저장하지 못했습니다. ${getErrorMessage(error)}`)
