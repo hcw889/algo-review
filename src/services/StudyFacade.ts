@@ -6,8 +6,11 @@ import {
   type ProblemInput,
   type ReviewResult,
 } from '../domain/problem/problem.ts'
-import { normalizeNumber, parseTags, validateProblemInput } from '../domain/problem/problemInput.ts'
+import { normalizeNumber, parseTags } from '../domain/problem/problemInput.ts'
 import { applyReview, canEditDetails, canMarkMastered, canRecordReview } from '../domain/problem/problemRules.ts'
+import { duplicateMessage } from '../domain/problem/validation/DuplicateHandler.ts'
+import type ValidationHandler from '../domain/problem/validation/ValidationHandler.ts'
+import { createEditChain, createRegisterChain } from '../domain/problem/validation/validationChains.ts'
 import { parseMinutes } from '../domain/review/reviewInput.ts'
 import { startOfTomorrow, type ScheduleType } from '../domain/review/schedule.ts'
 import type { ProblemRepository, SettingsRepository } from '../domain/ports.ts'
@@ -35,10 +38,14 @@ export type SaveResult = { saved: false; message: string } | { saved: true; prob
 class StudyFacade {
   private readonly problems: ProblemRepository
   private readonly settings: SettingsRepository
+  private readonly registerChecks: ValidationHandler
+  private readonly editChecks: ValidationHandler
 
   constructor(factory: RepositoryFactory, uid: string) {
     this.problems = factory.createProblemRepository(uid)
     this.settings = factory.createSettingsRepository(uid)
+    this.registerChecks = createRegisterChain(this.problems)
+    this.editChecks = createEditChain()
   }
 
   getTodayProblems(now: Date): Promise<Problem[]> {
@@ -62,13 +69,14 @@ class StudyFacade {
       tags: parseTags(values.tagsText),
       memo: values.memo.trim(),
     }
-    const message = validateProblemInput(input)
+    const message = await this.registerChecks.handle(input)
     if (message !== '') {
       return message
     }
     const result = await this.problems.create(input)
+    // 검사한 뒤 저장하기 전에 다른 창에서 같은 문제를 등록한 경우입니다.
     if (result === 'duplicate') {
-      return `이미 등록된 문제입니다. (${makeProblemKey(input.platform, input.number)})`
+      return duplicateMessage(makeProblemKey(input.platform, input.number))
     }
     return ''
   }
@@ -82,8 +90,7 @@ class StudyFacade {
       tags: locked ? problem.tags : parseTags(values.tagsText),
       memo: values.memo.trim(),
     }
-    // 플랫폼과 번호는 그대로이므로 등록할 때와 같은 검사를 씁니다.
-    const message = validateProblemInput({ platform: problem.platform, number: problem.number, ...changes })
+    const message = await this.editChecks.handle({ platform: problem.platform, number: problem.number, ...changes })
     if (message !== '') {
       return message
     }

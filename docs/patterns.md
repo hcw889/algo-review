@@ -11,7 +11,7 @@
 | Singleton | `src/data/firebase/FirebaseClient.ts` | 적용 | #16 |
 | Abstract Factory | `src/data/RepositoryFactory.ts`, `src/data/firestore/`, `src/data/memory/` | 적용 | #18 |
 | Facade | `src/services/StudyFacade.ts` | 적용 | #21 |
-| Chain of Responsibility | `src/domain/problem/` | 예정 | |
+| Chain of Responsibility | `src/domain/problem/validation/` | 적용 | #23 |
 | State | `src/domain/problem/` | 예정 | |
 | Strategy | `src/domain/review/` | 예정 | |
 | Command | `src/services/` | 예정 | |
@@ -306,6 +306,8 @@ classDiagram
 
 하위 기능은 Facade를 모르고 따로 쓸 수 있습니다. 화면은 버튼과 입력 칸을 보여 줄지 정할 때 `canEditDetails`, `canRecordReview`, `canMarkMastered`를 직접 읽지만, 저장하기 전의 확인은 Facade가 다시 합니다.
 
+Chain of Responsibility를 적용한 뒤(PR #23)에는 Facade가 `validateProblemInput` 대신 검사 사슬을 부릅니다. 생성자에서 등록용과 수정용 사슬을 만들어 첫 단계를 가지고 있습니다.
+
 ### 핵심 코드
 
 `src/services/StudyFacade.ts`의 복습 기록
@@ -379,3 +381,195 @@ onSaved({ ...problem, ...changes })
 
 - 장점: 화면 코드에는 "무엇을 할지"만 남고, 규칙과 순서는 Facade 한곳에 있습니다. 메모리 저장소로 화면이 하던 흐름을 그대로 테스트할 수 있고, 화면에만 있던 숙달 잠금을 저장 코드에서도 지킵니다.
 - 한계: 기능이 늘수록 Facade의 메서드가 많아져 클래스가 커질 수 있습니다. 화면은 버튼을 보여 줄지 정하려고 규칙 함수를 여전히 직접 읽습니다. Facade 안의 입력 검사는 아직 if문을 나열한 것이라 다음 패턴인 Chain of Responsibility로 단계를 나누고, 상태 규칙은 State 패턴으로 옮깁니다.
+
+## Chain of Responsibility: 입력 검사를 단계로 나눠 잇기
+
+### 해결하려던 문제
+
+- 적용 전(main `70d4cef`)에는 문제 등록과 수정의 입력 검사가 `validateProblemInput` 한 함수에 if문 7개로 나열되어 있었습니다. 중복 확인은 저장소의 `create` 안에 있었습니다.
+- 검사 순서는 if문의 위치로만 정해졌습니다. 검사를 더하거나 빼려면 이 함수를 고쳐야 했습니다.
+- 등록과 수정이 같은 함수를 불러서, 플랫폼과 번호를 바꿀 수 없는 수정에서도 번호 형식을 다시 검사했습니다.
+- 입력만 보는 검사(도메인 함수)와 저장소를 읽는 중복 확인(저장소의 `create`)이 다른 층에 있었습니다. 그래서 등록 전에 무엇을 어떤 순서로 검사하는지 한곳에서 볼 수 없었습니다.
+
+### 선택 이유와 다른 방법과의 차이
+
+- Chain of Responsibility는 요청을 처리할 수 있는 객체들을 사슬로 잇고, 요청을 사슬을 따라 넘기는 패턴입니다.
+  - 여기서는 검사 단계 하나가 객체 하나입니다.
+  - 각 단계는 입력을 보고 걸리면 안내 문장을 돌려주며 사슬을 멈추고, 통과하면 다음 단계에 넘깁니다.
+- 단계가 객체라서 각자 필요한 것만 가집니다.
+  - 중복 단계만 저장소를 가지고, 나머지 단계는 입력만 봅니다.
+  - 검사 순서는 `setNext`로 잇는 순서입니다. 등록과 수정처럼 상황마다 다른 사슬을 만들 수 있습니다.
+  - 사용하는 쪽(`StudyFacade`)은 사슬의 첫 단계만 압니다.
+- 다른 방법과의 차이
+  - if문 나열(적용 전): 짧지만 단계를 따로 테스트하거나 상황마다 다르게 조합할 수 없습니다.
+  - 검사 함수를 배열에 넣고 반복문으로 부르기: 이 정도 크기에서는 이 방법도 충분히 단순합니다. 다만 저장소처럼 단계에 필요한 것을 함수 밖에서 넘겨야 하고, 멈출지 넘길지 정하는 반복문이 단계 밖에 있습니다. 사슬에서는 이 규칙이 `ValidationHandler`의 `handle` 한곳에 있고, 각 단계가 자기 다음 단계를 압니다. 단계마다 다른 협력 객체(저장소)를 가질 수 있고 사슬 전체를 객체 하나로 넘길 수 있어 사슬을 골랐습니다.
+  - Decorator: 같은 모양의 객체를 잇는 점은 같습니다. 하지만 Decorator는 감싼 객체에 기능을 덧붙여 요청이 항상 끝까지 가고, 이 사슬은 중간 단계에서 요청을 끝냅니다.
+
+### 구조
+
+```mermaid
+classDiagram
+  class ValidationHandler {
+    <<abstract>>
+    -ValidationHandler next
+    +setNext(handler) ValidationHandler
+    +handle(input) string
+    #check(input) string
+  }
+  class RequiredFieldHandler {
+    #check(input) string
+  }
+  class NumberFormatHandler {
+    #check(input) string
+  }
+  class LengthHandler {
+    #check(input) string
+  }
+  class DuplicateHandler {
+    -ProblemRepository problems
+    #check(input) string
+  }
+  class validationChains {
+    <<module>>
+    +createRegisterChain(problems) ValidationHandler
+    +createEditChain() ValidationHandler
+  }
+  ValidationHandler <|-- RequiredFieldHandler
+  ValidationHandler <|-- NumberFormatHandler
+  ValidationHandler <|-- LengthHandler
+  ValidationHandler <|-- DuplicateHandler
+  DuplicateHandler --> ProblemRepository
+  validationChains ..> ValidationHandler : 단계를 만들고 이음
+  StudyFacade --> ValidationHandler : registerChecks, editChecks
+```
+
+등록 사슬: `RequiredFieldHandler` → `NumberFormatHandler` → `LengthHandler` → `DuplicateHandler`
+수정 사슬: `RequiredFieldHandler` → `LengthHandler`
+
+### 참여 요소와 역할
+
+| 요소 | 패턴에서의 역할 | 위치 |
+|---|---|---|
+| `ValidationHandler` | Handler. 다음 단계(`next`)를 가리키고, `handle`에서 자기 검사(`check`)를 한 뒤 통과하면 다음 단계에 넘김 | `src/domain/problem/validation/ValidationHandler.ts` |
+| `RequiredFieldHandler` | ConcreteHandler. 번호와 제목이 비었는지 | `src/domain/problem/validation/` |
+| `NumberFormatHandler` | ConcreteHandler. 플랫폼별 번호 형식(`firestore.rules`의 `isValidNumber`와 같은 형식) | `src/domain/problem/validation/` |
+| `LengthHandler` | ConcreteHandler. 제목 길이, 태그 개수, 태그 길이, 메모 길이 | `src/domain/problem/validation/` |
+| `DuplicateHandler` | ConcreteHandler. 저장소에서 같은 문제를 찾음. 저장소를 가진 유일한 단계 | `src/domain/problem/validation/` |
+| `createRegisterChain`, `createEditChain` | 단계를 만들어 순서대로 잇고 첫 단계를 돌려줌 | `src/domain/problem/validation/validationChains.ts` |
+| `StudyFacade` | Client. 생성자에서 두 사슬을 만들고, 등록과 수정에서 첫 단계의 `handle`만 부름 | `src/services/StudyFacade.ts` |
+
+단계 사이에는 순서 조건이 하나 있습니다. 중복 단계는 번호로 문서 ID를 만들기 때문에 번호 형식 단계 뒤에 있어야 합니다. Firestore에서 형식이 틀린 번호로 문서 ID를 만들면(예: `boj-a/b`) 안내 문장 대신 오류가 납니다.
+
+### 핵심 코드
+
+`src/domain/problem/validation/ValidationHandler.ts`
+
+```ts
+abstract class ValidationHandler {
+  private next: ValidationHandler | null = null
+
+  setNext(handler: ValidationHandler): ValidationHandler {
+    this.next = handler
+    return handler
+  }
+
+  async handle(input: ProblemInput): Promise<string> {
+    const message = await this.check(input)
+    if (message !== '') {
+      return message
+    }
+    if (this.next === null) {
+      return ''
+    }
+    return this.next.handle(input)
+  }
+
+  protected abstract check(input: ProblemInput): Promise<string>
+}
+```
+
+`src/domain/problem/validation/validationChains.ts`
+
+```ts
+export function createRegisterChain(problems: ProblemRepository): ValidationHandler {
+  const first = new RequiredFieldHandler()
+  first.setNext(new NumberFormatHandler()).setNext(new LengthHandler()).setNext(new DuplicateHandler(problems))
+  return first
+}
+
+export function createEditChain(): ValidationHandler {
+  const first = new RequiredFieldHandler()
+  first.setNext(new LengthHandler())
+  return first
+}
+```
+
+`src/services/StudyFacade.ts`의 등록 부분
+
+```ts
+const message = await this.registerChecks.handle(input)
+if (message !== '') {
+  return message
+}
+const result = await this.problems.create(input)
+```
+
+### 적용 전후
+
+적용 전 `src/domain/problem/problemInput.ts`의 `validateProblemInput`(뒷부분 생략)
+
+```ts
+export function validateProblemInput(input: ProblemInput): string {
+  if (input.number === '') {
+    return '문제 번호를 입력해 주세요.'
+  }
+  if (input.title === '') {
+    return '제목을 입력해 주세요.'
+  }
+  if (!NUMBER_PATTERNS[input.platform].test(input.number)) {
+    return `${PLATFORM_LABELS[input.platform]} 문제 번호 형식이 아닙니다. (예: ${NUMBER_EXAMPLES[input.platform]})`
+  }
+  if (input.title.length > MAX_TITLE_LENGTH) {
+    return `제목은 ${MAX_TITLE_LENGTH}자 이하로 입력해 주세요.`
+  }
+  // 태그 개수, 태그 길이, 메모 길이 검사가 같은 모양으로 이어집니다.
+  return ''
+}
+```
+
+| 항목 | 적용 전 (main `70d4cef`) | 적용 후 (PR #23) |
+|---|---|---|
+| 검사가 있는 곳 | `validateProblemInput`의 if문 7개, 저장소 `create` 안의 중복 확인 | 검사 단계 클래스 4개(`src/domain/problem/validation/`) |
+| 검사 순서 | if문의 위치 | `setNext`로 이은 순서 |
+| 등록과 수정 | 같은 함수(수정에서도 번호 형식을 검사) | 등록은 네 단계, 수정은 필수값과 길이 두 단계 |
+| 중복 안내 | 저장할 때 `create`가 `'duplicate'`를 돌려주면 Facade가 문장을 만듦 | 저장하기 전에 중복 단계가 안내함. `create`의 확인은 검사와 저장 사이에 다른 창에서 같은 문제를 등록한 경우를 위해 남김 |
+| 검사 하나 더하기 | 함수 안에 if문 추가 | 단계 클래스를 만들고 사슬에 이음 |
+
+### 검증
+
+- `tests/unit/validation.test.ts`(9개)
+  - 적용 전 `validateProblemInput` 테스트 5개를 같은 입력, 같은 안내 문장 그대로 등록 사슬로 옮겼고 모두 통과했습니다. 적용 전후의 검사 결과가 같다는 근거입니다.
+  - 중복 단계는 이미 있는 문제만 안내합니다.
+  - 앞 단계에서 걸리면 뒤 단계로 넘기지 않습니다. 저장소의 `findByKey`가 불리지 않는 것으로 확인했습니다.
+  - 수정 사슬에는 중복 단계가 없어 이미 등록된 문제를 통과시키고, 필수값과 길이는 검사합니다.
+  - 단계를 하나만 쓸 수 있고, 다른 순서로 이으면 먼저 이은 단계의 안내가 나옵니다.
+- `tests/unit/StudyFacade.test.ts`에 검사를 통과한 뒤 저장하기 전에 같은 문제가 생긴 경우를 더했습니다(11개).
+- 모두 55개가 통과했습니다. 옮긴 5개를 빼면 적용 전부터 있던 45개는 바꾸지 않았습니다. 타입 검사, 린트, 빌드도 통과했습니다.
+- firebase 12.19.0에서 `doc()`에 `boj-a/b`를 넘기면 `invalid-argument` 오류가 나는 것을 Node로 확인했습니다. 중복 단계를 번호 형식 단계 뒤에 두는 근거입니다.
+- 화면(2026-12-10, 내장 브라우저, Firestore 팩토리)
+  - 등록 안내: 빈 번호("문제 번호를 입력해 주세요."), `a/b`(번호 형식 안내, 오류 없음), 이미 있는 1000(중복 안내), 101자 제목(길이 안내)
+  - 수정 안내: 빈 제목, 21자 태그
+  - 정상 흐름: 테스트 문제 백준 1001 등록 → 수정 저장(중복 안내 없이 저장됨) → 삭제
+  - 확인하는 동안 새 콘솔 오류는 없었습니다.
+
+### 장점과 한계
+
+- 장점
+  - 단계마다 클래스가 하나라 따로 테스트할 수 있고 순서를 바꾸기 쉽습니다.
+  - 등록과 수정에 맞는 사슬을 따로 만들어, 수정에서는 필요 없는 검사를 하지 않습니다.
+  - 저장소가 필요한 중복 검사도 다른 단계와 같은 모양으로 이을 수 있습니다. 등록 전에 하는 검사는 `createRegisterChain` 한곳에서 볼 수 있습니다.
+- 한계
+  - if문 나열보다 파일과 클래스가 많습니다.
+  - 저장소를 읽는 단계 때문에 모든 단계가 `async`입니다.
+  - 등록할 때 같은 문서를 두 번 읽습니다(중복 단계와 `create`).
+  - 단계 사이의 순서 조건(중복 단계는 번호 형식 뒤)은 코드가 막아 주지 않습니다. `validationChains.ts`의 주석으로만 남겼습니다.
