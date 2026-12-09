@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { PLATFORM_LABELS, STATE_LABELS } from '../../domain/problem/problem.ts'
 import { canRecordReview } from '../../domain/problem/problemRules.ts'
-import { repositoryFactory } from '../../app/repositories.ts'
+import { createStudyFacade } from '../../app/studyFacade.ts'
 import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
 import { useCurrentUser } from '../../app/authContext.ts'
 import { useProblem } from '../hooks/useProblem.ts'
@@ -26,7 +26,7 @@ function ProblemDetailPage() {
     setDeleteError('')
     setDeleting(true)
     try {
-      await repositoryFactory.createProblemRepository(user.uid).remove(problem.key)
+      await createStudyFacade(user.uid).deleteProblem(problem.key)
       navigate('/problems')
     } catch (error) {
       setDeleteError(`삭제하지 못했습니다. ${getErrorMessage(error)}`)

@@ -1,15 +1,7 @@
 import { useState, type SubmitEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
-import {
-  NUMBER_EXAMPLES,
-  PLATFORM_LABELS,
-  PLATFORMS,
-  makeProblemKey,
-  type Platform,
-  type ProblemInput,
-} from '../../domain/problem/problem.ts'
-import { normalizeNumber, parseTags, validateProblemInput } from '../../domain/problem/problemInput.ts'
-import { repositoryFactory } from '../../app/repositories.ts'
+import { NUMBER_EXAMPLES, PLATFORM_LABELS, PLATFORMS, type Platform } from '../../domain/problem/problem.ts'
+import { createStudyFacade } from '../../app/studyFacade.ts'
 import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
 import { useCurrentUser } from '../../app/authContext.ts'
 
@@ -29,26 +21,12 @@ function ProblemCreatePage() {
     if (!user) {
       return
     }
-
-    const input: ProblemInput = {
-      platform,
-      number: normalizeNumber(platform, number),
-      title: title.trim(),
-      tags: parseTags(tagsText),
-      memo: memo.trim(),
-    }
-    const message = validateProblemInput(input)
-    if (message !== '') {
-      setErrorMessage(message)
-      return
-    }
-
     setErrorMessage('')
     setSubmitting(true)
     try {
-      const result = await repositoryFactory.createProblemRepository(user.uid).create(input)
-      if (result === 'duplicate') {
-        setErrorMessage(`이미 등록된 문제입니다. (${makeProblemKey(input.platform, input.number)})`)
+      const message = await createStudyFacade(user.uid).registerProblem({ platform, number, title, tagsText, memo })
+      if (message !== '') {
+        setErrorMessage(message)
         setSubmitting(false)
         return
       }

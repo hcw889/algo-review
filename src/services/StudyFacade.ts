@@ -1,0 +1,133 @@
+import {
+  makeProblemKey,
+  type Platform,
+  type Problem,
+  type ProblemChanges,
+  type ProblemInput,
+  type ReviewResult,
+} from '../domain/problem/problem.ts'
+import { normalizeNumber, parseTags, validateProblemInput } from '../domain/problem/problemInput.ts'
+import { applyReview, canEditDetails, canMarkMastered, canRecordReview } from '../domain/problem/problemRules.ts'
+import { parseMinutes } from '../domain/review/reviewInput.ts'
+import { startOfTomorrow, type ScheduleType } from '../domain/review/schedule.ts'
+import type { ProblemRepository, SettingsRepository } from '../domain/ports.ts'
+import type { RepositoryFactory } from '../data/RepositoryFactory.ts'
+
+// 화면에서 입력한 그대로의 값입니다. 다듬고 검사하는 일은 StudyFacade가 합니다.
+export interface ProblemFormValues {
+  platform: Platform
+  number: string
+  title: string
+  tagsText: string
+  memo: string
+}
+
+export interface ProblemEditValues {
+  title: string
+  tagsText: string
+  memo: string
+}
+
+// 저장하지 않았으면 안내 문장을, 저장했으면 바뀐 문제를 돌려줍니다.
+export type SaveResult = { saved: false; message: string } | { saved: true; problem: Problem }
+
+// 화면이 부르는 하나뿐인 창구입니다. 입력 검사, 상태 규칙, 복습일 계산, 저장소를 뒤에 숨깁니다.
+class StudyFacade {
+  private readonly problems: ProblemRepository
+  private readonly settings: SettingsRepository
+
+  constructor(factory: RepositoryFactory, uid: string) {
+    this.problems = factory.createProblemRepository(uid)
+    this.settings = factory.createSettingsRepository(uid)
+  }
+
+  getTodayProblems(now: Date): Promise<Problem[]> {
+    return this.problems.findDue(startOfTomorrow(now))
+  }
+
+  getProblems(): Promise<Problem[]> {
+    return this.problems.findAll()
+  }
+
+  getProblem(key: string): Promise<Problem | null> {
+    return this.problems.findByKey(key)
+  }
+
+  // 입력이 잘못되었거나 이미 있는 문제면 안내 문장을, 등록하면 빈 문자열을 돌려줍니다.
+  async registerProblem(values: ProblemFormValues): Promise<string> {
+    const input: ProblemInput = {
+      platform: values.platform,
+      number: normalizeNumber(values.platform, values.number),
+      title: values.title.trim(),
+      tags: parseTags(values.tagsText),
+      memo: values.memo.trim(),
+    }
+    const message = validateProblemInput(input)
+    if (message !== '') {
+      return message
+    }
+    const result = await this.problems.create(input)
+    if (result === 'duplicate') {
+      return `이미 등록된 문제입니다. (${makeProblemKey(input.platform, input.number)})`
+    }
+    return ''
+  }
+
+  // 입력이 잘못되었으면 안내 문장을, 저장하면 빈 문자열을 돌려줍니다.
+  async editProblem(problem: Problem, values: ProblemEditValues): Promise<string> {
+    // 숙달된 문제는 제목과 태그를 그대로 두고 메모만 바꿉니다.
+    const locked = !canEditDetails(problem)
+    const changes: ProblemChanges = {
+      title: locked ? problem.title : values.title.trim(),
+      tags: locked ? problem.tags : parseTags(values.tagsText),
+      memo: values.memo.trim(),
+    }
+    // 플랫폼과 번호는 그대로이므로 등록할 때와 같은 검사를 씁니다.
+    const message = validateProblemInput({ platform: problem.platform, number: problem.number, ...changes })
+    if (message !== '') {
+      return message
+    }
+    await this.problems.update(problem.key, changes)
+    return ''
+  }
+
+  deleteProblem(key: string): Promise<void> {
+    return this.problems.remove(key)
+  }
+
+  async recordReview(problem: Problem, result: ReviewResult | '', minutesText: string): Promise<SaveResult> {
+    if (!canRecordReview(problem)) {
+      return { saved: false, message: '숙달된 문제는 더 복습하지 않습니다.' }
+    }
+    if (result === '') {
+      return { saved: false, message: '풀이 결과를 골라 주세요.' }
+    }
+    const minutes = parseMinutes(minutesText)
+    if (minutes === null) {
+      return { saved: false, message: '걸린 시간은 0부터 600 사이의 정수(분)로 입력해 주세요.' }
+    }
+    // 설정을 바꾼 직후에도 맞게 계산하도록 기록할 때마다 복습 방식을 읽습니다.
+    const scheduleType = await this.settings.getScheduleType()
+    const changes = applyReview(problem, { result, minutes, reviewedAt: new Date() }, scheduleType)
+    await this.problems.saveReview(problem.key, changes)
+    return { saved: true, problem: { ...problem, ...changes } }
+  }
+
+  async markMastered(problem: Problem): Promise<SaveResult> {
+    if (!canMarkMastered(problem)) {
+      return { saved: false, message: "최근 두 기록이 모두 '혼자 해결'일 때만 숙달로 표시할 수 있습니다." }
+    }
+    await this.problems.markMastered(problem.key)
+    return { saved: true, problem: { ...problem, state: 'mastered', nextReviewAt: null } }
+  }
+
+  getScheduleType(): Promise<ScheduleType> {
+    return this.settings.getScheduleType()
+  }
+
+  saveScheduleType(scheduleType: ScheduleType): Promise<void> {
+    return this.settings.saveScheduleType(scheduleType)
+  }
+}
+
+export default StudyFacade

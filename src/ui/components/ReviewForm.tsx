@@ -1,8 +1,6 @@
 import { useState, type SubmitEvent } from 'react'
 import { RESULT_LABELS, REVIEW_RESULTS, type Problem, type ReviewResult } from '../../domain/problem/problem.ts'
-import { applyReview } from '../../domain/problem/problemRules.ts'
-import { parseMinutes } from '../../domain/review/reviewInput.ts'
-import { repositoryFactory } from '../../app/repositories.ts'
+import { createStudyFacade } from '../../app/studyFacade.ts'
 import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
 import { useCurrentUser } from '../../app/authContext.ts'
 
@@ -23,26 +21,17 @@ function ReviewForm({ problem, onSaved }: ReviewFormProps) {
     if (!user) {
       return
     }
-    if (result === '') {
-      setErrorMessage('풀이 결과를 골라 주세요.')
-      return
-    }
-    const minutes = parseMinutes(minutesText)
-    if (minutes === null) {
-      setErrorMessage('걸린 시간은 0부터 600 사이의 정수(분)로 입력해 주세요.')
-      return
-    }
-
     setErrorMessage('')
     setSubmitting(true)
     try {
-      // 설정을 바꾼 직후에도 맞게 계산하도록 기록할 때마다 복습 방식을 읽습니다.
-      const scheduleType = await repositoryFactory.createSettingsRepository(user.uid).getScheduleType()
-      const changes = applyReview(problem, { result, minutes, reviewedAt: new Date() }, scheduleType)
-      await repositoryFactory.createProblemRepository(user.uid).saveReview(problem.key, changes)
-      onSaved({ ...problem, ...changes })
-      setResult('')
-      setMinutesText('')
+      const outcome = await createStudyFacade(user.uid).recordReview(problem, result, minutesText)
+      if (outcome.saved) {
+        onSaved(outcome.problem)
+        setResult('')
+        setMinutesText('')
+      } else {
+        setErrorMessage(outcome.message)
+      }
     } catch (error) {
       setErrorMessage(`기록하지 못했습니다. ${getErrorMessage(error)}`)
     }
