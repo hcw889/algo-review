@@ -1,9 +1,9 @@
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore'
-import { db } from '../firebase/firebase.ts'
+import FirebaseClient from '../firebase/FirebaseClient.ts'
 import type { ScheduleType } from '../../domain/review/schedule.ts'
 
 function userDoc(uid: string) {
-  return doc(db, 'users', uid)
+  return doc(FirebaseClient.getInstance().db, 'users', uid)
 }
 
 // 설정 문서가 아직 없으면 고정 간격으로 봅니다.

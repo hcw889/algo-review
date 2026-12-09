@@ -13,12 +13,12 @@ import {
   where,
   type DocumentData,
 } from 'firebase/firestore'
-import { db } from '../firebase/firebase.ts'
+import FirebaseClient from '../firebase/FirebaseClient.ts'
 import { makeProblemKey, type Problem, type ProblemChanges, type ProblemInput } from '../../domain/problem/problem.ts'
 import type { ReviewChanges } from '../../domain/problem/problemRules.ts'
 
 function problemsCollection(uid: string) {
-  return collection(db, 'users', uid, 'problems')
+  return collection(FirebaseClient.getInstance().db, 'users', uid, 'problems')
 }
 
 // 같은 문제가 이미 있으면 저장하지 않고 'duplicate'를 돌려줍니다.
