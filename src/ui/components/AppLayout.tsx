@@ -36,6 +36,7 @@ function AppLayout() {
           문제 목록
         </NavLink>
         <NavLink to="/problems/new">문제 등록</NavLink>
+        <NavLink to="/settings">설정</NavLink>
       </nav>
       {errorMessage !== '' && (
         <p className="error" role="alert">
