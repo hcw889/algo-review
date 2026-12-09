@@ -5,7 +5,7 @@ import {
   SCHEDULE_TYPES,
   type ScheduleType,
 } from '../../domain/review/schedule.ts'
-import { fetchScheduleType, saveScheduleType } from '../../data/firestore/userSettingsStore.ts'
+import { repositoryFactory } from '../../app/repositories.ts'
 import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
 import { useCurrentUser } from '../../app/authContext.ts'
 
@@ -23,7 +23,9 @@ function SettingsPage() {
     }
     // 화면을 떠난 뒤에 도착한 결과는 반영하지 않습니다.
     let ignore = false
-    fetchScheduleType(user.uid)
+    repositoryFactory
+      .createSettingsRepository(user.uid)
+      .getScheduleType()
       .then((result) => {
         if (!ignore) {
           setScheduleType(result)
@@ -53,7 +55,7 @@ function SettingsPage() {
     setErrorMessage('')
     setSaving(true)
     try {
-      await saveScheduleType(user.uid, scheduleType)
+      await repositoryFactory.createSettingsRepository(user.uid).saveScheduleType(scheduleType)
       setMessage('저장했습니다. 다음 기록부터 이 방식으로 다음 복습일을 계산합니다.')
     } catch (error) {
       setErrorMessage(`저장하지 못했습니다. ${getErrorMessage(error)}`)

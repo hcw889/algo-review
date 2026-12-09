@@ -9,7 +9,7 @@ import {
   type ProblemInput,
 } from '../../domain/problem/problem.ts'
 import { normalizeNumber, parseTags, validateProblemInput } from '../../domain/problem/problemInput.ts'
-import { createProblem } from '../../data/firestore/problemStore.ts'
+import { repositoryFactory } from '../../app/repositories.ts'
 import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
 import { useCurrentUser } from '../../app/authContext.ts'
 
@@ -46,7 +46,7 @@ function ProblemCreatePage() {
     setErrorMessage('')
     setSubmitting(true)
     try {
-      const result = await createProblem(user.uid, input)
+      const result = await repositoryFactory.createProblemRepository(user.uid).create(input)
       if (result === 'duplicate') {
         setErrorMessage(`이미 등록된 문제입니다. (${makeProblemKey(input.platform, input.number)})`)
         setSubmitting(false)

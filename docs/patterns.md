@@ -9,7 +9,7 @@
 | 패턴 | 위치 | 상태 | PR |
 |---|---|---|---|
 | Singleton | `src/data/firebase/FirebaseClient.ts` | 적용 | #16 |
-| Abstract Factory | `src/data/` | 예정 | |
+| Abstract Factory | `src/data/RepositoryFactory.ts`, `src/data/firestore/`, `src/data/memory/` | 적용 | #18 |
 | Facade | `src/services/` | 예정 | |
 | Chain of Responsibility | `src/domain/problem/` | 예정 | |
 | State | `src/domain/problem/` | 예정 | |
@@ -60,6 +60,8 @@ classDiagram
 | `static getInstance()` | 객체가 없으면 만들어 보관하고, 있으면 그 객체를 돌려줌 |
 | 사용하는 쪽 | `AuthProvider`, `LoginPage`, `SignupPage`, `AppLayout`(인증), `problemStore`, `userSettingsStore`(Firestore)가 `FirebaseClient.getInstance()`로 얻어 씀 |
 
+Abstract Factory를 적용한 뒤(PR #18)에는 `problemStore`, `userSettingsStore` 대신 `FirestoreProblemRepository`, `FirestoreSettingsRepository`의 생성자가 `FirebaseClient.getInstance().db`를 씁니다.
+
 ### 핵심 코드
 
 `src/data/firebase/FirebaseClient.ts`
@@ -108,3 +110,115 @@ class FirebaseClient {
 
 - 장점: 초기화가 한곳에서 한 번만 일어난다는 것이 코드로 보장됩니다. import만으로 초기화되지 않아 테스트에서 모듈을 불러오기 쉽습니다.
 - 한계: 어디서나 부를 수 있는 전역 객체라 사용하는 쪽이 `FirebaseClient`에 직접 묶입니다. 테스트에서 실제 Firestore 대신 다른 저장소를 쓰려면 이 클래스를 가짜로 바꿔야 합니다. 이 점은 다음 패턴인 Abstract Factory로 저장소 묶음을 바꿔 끼우게 해서 줄입니다.
+
+## Abstract Factory: 저장소 묶음을 한 번에 바꿔 끼우기
+
+### 해결하려던 문제
+
+- 적용 전(main `c5090e2`)에는 화면 9개 파일이 `src/data/firestore/problemStore.ts`, `userSettingsStore.ts`의 함수(`fetchProblems(uid)`, `saveReview(uid, key, changes)` 등)를 바로 불렀고, 이 함수들은 Firestore에 묶여 있었습니다.
+- 그래서 Firebase 없이 "등록 → 기록 → 오늘의 복습"처럼 저장이 들어간 흐름을 테스트할 수 없었습니다. 단위 테스트는 저장과 상관없는 계산 함수만 검사했습니다.
+- 저장 방식을 바꾸려면 화면과 데이터 함수를 함께 고쳐야 했습니다.
+
+### 선택 이유와 다른 방법과의 차이
+
+- 이 서비스의 저장소는 문제 저장소와 설정 저장소 두 종류이고, 같은 사용자와 같은 저장 방식으로 함께 움직여야 합니다. Abstract Factory는 이 "묶음"을 만드는 팩토리 하나만 바꾸면 두 저장소가 함께 바뀝니다. 그래서 Firestore 문제 저장소와 메모리 설정 저장소가 섞여 쓰이는 일이 생기지 않습니다.
+- 저장소 인터페이스만 두고 화면에서 `new FirestoreProblemRepository(uid)`를 직접 만드는 방법은, 구현 클래스 이름이 화면 곳곳에 남아 바꿀 때 모두 고쳐야 합니다.
+- Factory Method는 한 종류의 객체를 만드는 메서드를 하위 클래스가 정하는 방식입니다. 여기서는 관련된 두 종류를 함께 만들어야 해서 Abstract Factory를 골랐습니다.
+
+### 구조
+
+```mermaid
+classDiagram
+  class RepositoryFactory {
+    <<interface>>
+    +createProblemRepository(uid) ProblemRepository
+    +createSettingsRepository(uid) SettingsRepository
+  }
+  class ProblemRepository {
+    <<interface>>
+    +create(input)
+    +findAll()
+    +findDue(before)
+    +findByKey(key)
+    +update(key, changes)
+    +saveReview(key, changes)
+    +markMastered(key)
+    +remove(key)
+  }
+  class SettingsRepository {
+    <<interface>>
+    +getScheduleType()
+    +saveScheduleType(scheduleType)
+  }
+  RepositoryFactory <|.. FirestoreRepositoryFactory
+  RepositoryFactory <|.. MemoryRepositoryFactory
+  ProblemRepository <|.. FirestoreProblemRepository
+  ProblemRepository <|.. MemoryProblemRepository
+  SettingsRepository <|.. FirestoreSettingsRepository
+  SettingsRepository <|.. MemorySettingsRepository
+  FirestoreRepositoryFactory ..> FirestoreProblemRepository : creates
+  FirestoreRepositoryFactory ..> FirestoreSettingsRepository : creates
+  MemoryRepositoryFactory ..> MemoryProblemRepository : creates
+  MemoryRepositoryFactory ..> MemorySettingsRepository : creates
+  Pages ..> RepositoryFactory : repositoryFactory
+```
+
+### 참여 요소와 역할
+
+| 요소 | 패턴에서의 역할 | 위치 |
+|---|---|---|
+| `RepositoryFactory` | 추상 팩토리. 한 사용자의 저장소 묶음을 만드는 메서드 두 개를 정함 | `src/data/RepositoryFactory.ts` |
+| `FirestoreRepositoryFactory` | 구체 팩토리. 실제 서비스용 묶음을 만듦 | `src/data/firestore/` |
+| `MemoryRepositoryFactory` | 구체 팩토리. 테스트용 묶음을 만들고, 사용자마다 데이터를 따로 둠 | `src/data/memory/` |
+| `ProblemRepository`, `SettingsRepository` | 추상 제품. 화면과 도메인이 보는 저장소의 모양 | `src/domain/ports.ts` |
+| `FirestoreProblemRepository`, `FirestoreSettingsRepository` | 구체 제품. Firestore의 `users/{uid}` 아래를 읽고 씀 | `src/data/firestore/` |
+| `MemoryProblemRepository`, `MemorySettingsRepository` | 구체 제품. `Map`에 저장하고 Firestore 저장소와 같은 순서로 돌려줌 | `src/data/memory/` |
+| `repositoryFactory` | 앱이 쓸 구체 팩토리를 한곳에서 고름 | `src/app/repositories.ts` |
+| 화면(페이지, 컴포넌트, 훅) | 클라이언트. 인터페이스만 보고 저장소를 얻어 씀 | `src/ui/` |
+
+### 핵심 코드
+
+`src/data/RepositoryFactory.ts`, `src/app/repositories.ts`
+
+```ts
+export interface RepositoryFactory {
+  createProblemRepository(uid: string): ProblemRepository
+  createSettingsRepository(uid: string): SettingsRepository
+}
+
+// 앱이 쓸 저장소 묶음을 이곳 한 군데에서 고릅니다.
+export const repositoryFactory: RepositoryFactory = new FirestoreRepositoryFactory()
+```
+
+화면에서 쓰는 예(`src/ui/pages/ProblemListPage.tsx`)
+
+```ts
+repositoryFactory.createProblemRepository(user.uid).findAll()
+```
+
+### 적용 전후
+
+| 항목 | 적용 전 (main `c5090e2`) | 적용 후 (PR #18) |
+|---|---|---|
+| 화면이 부르는 것 | `fetchProblems(uid)` 같은 Firestore 함수 | `repositoryFactory.createProblemRepository(uid).findAll()` |
+| 저장 방식 바꾸기 | 화면과 데이터 함수를 함께 수정 | `src/app/repositories.ts`의 팩토리 한 줄 |
+| Firebase 없는 테스트 | 저장과 상관없는 계산 함수만 | 메모리 저장소로 저장·조회가 들어간 흐름까지 |
+| 데이터 파일 | `problemStore.ts`, `userSettingsStore.ts`(함수 모음) | `domain/ports.ts`, `data/RepositoryFactory.ts`, Firestore용과 메모리용 저장소·팩토리 각 3개, `app/repositories.ts` |
+
+### 검증
+
+- `tests/unit/repositories.test.ts`(8개): `MemoryRepositoryFactory`로 만든 저장소로 다음을 확인합니다.
+  - 등록과 중복 거절, 최근 등록순 목록, 수정과 삭제, 돌려준 객체를 고쳐도 저장된 값이 그대로인지
+  - 오늘의 복습 조건과 순서, 설정 기본값과 저장
+  - 사용자별로 데이터가 섞이지 않는지
+  - Firebase 없이 "등록 → 첫 풀이 기록 → 다음 날 오늘의 복습 → 숙달 표시" 흐름
+- 적용 전부터 있던 테스트 32개가 그대로 통과했습니다. 타입 검사, 린트, 빌드도 통과했습니다. 메모리 저장소는 앱에서 쓰지 않아 번들에 들어가지 않습니다.
+- 화면(2026-12-10, Firestore 팩토리)
+  - 읽기: 오늘의 복습, 문제 목록, 문제 상세, 설정 불러오기
+  - 쓰기: 설정 저장, 이미 있는 문제를 등록할 때의 중복 안내
+  - 모두 이전과 같이 동작했습니다.
+
+### 장점과 한계
+
+- 장점: 화면은 인터페이스만 알고, 저장 방식은 한곳에서 바꿉니다. 메모리 저장소로 저장이 들어간 흐름도 빠르게 테스트할 수 있습니다.
+- 한계: 저장소마다 Firestore와 메모리 두 구현을 같은 동작(정렬 순서, 없는 문제를 고칠 때의 오류 등)으로 맞춰 유지해야 합니다. 메모리 저장소는 Security Rules를 흉내 내지 않으므로 권한은 Rules 테스트로 따로 확인해야 합니다. 또 화면이 아직 저장소와 도메인 규칙(`applyReview`)을 직접 조합하고 있어서, 이 부분은 다음 패턴인 Facade로 묶습니다.
