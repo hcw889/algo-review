@@ -31,6 +31,18 @@ export function nextStep(scheduleType: ScheduleType, step: number, result: Revie
   return 0
 }
 
+// 다음 복습일이 이 시각보다 앞이면 오늘 복습할 문제입니다.
+export function startOfTomorrow(now: Date): Date {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+}
+
+// 다음 복습일이 오늘보다 며칠 지났는지 구합니다. 오늘이면 0입니다.
+export function overdueDays(nextReviewAt: Date, now: Date): number {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const due = new Date(nextReviewAt.getFullYear(), nextReviewAt.getMonth(), nextReviewAt.getDate())
+  return Math.round((today.getTime() - due.getTime()) / (24 * 60 * 60 * 1000))
+}
+
 // 기록한 날의 0시를 기준으로 간격만큼 뒤의 날짜를 구합니다.
 export function nextReviewDate(reviewedAt: Date, step: number): Date {
   const date = new Date(reviewedAt.getFullYear(), reviewedAt.getMonth(), reviewedAt.getDate())

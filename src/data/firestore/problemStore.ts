@@ -10,6 +10,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   type DocumentData,
 } from 'firebase/firestore'
 import { db } from '../firebase/firebase.ts'
@@ -47,6 +48,14 @@ export async function createProblem(uid: string, input: ProblemInput): Promise<'
 export async function fetchProblems(uid: string): Promise<Problem[]> {
   const snapshot = await getDocs(query(problemsCollection(uid), orderBy('createdAt', 'desc')))
   // 서버 시각이 아직 정해지지 않은 문서도 읽을 수 있도록 예상 시각을 받습니다.
+  return snapshot.docs.map((document) => toProblem(document.id, document.data({ serverTimestamps: 'estimate' })))
+}
+
+// 다음 복습일이 before보다 앞인 문제를 다음 복습일 순으로 가져옵니다.
+export async function fetchDueProblems(uid: string, before: Date): Promise<Problem[]> {
+  const snapshot = await getDocs(
+    query(problemsCollection(uid), where('nextReviewAt', '<', Timestamp.fromDate(before)), orderBy('nextReviewAt')),
+  )
   return snapshot.docs.map((document) => toProblem(document.id, document.data({ serverTimestamps: 'estimate' })))
 }
 
