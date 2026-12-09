@@ -31,6 +31,13 @@ export interface ProblemInput {
   memo: string
 }
 
+// 플랫폼과 번호는 문서 ID라서 등록한 뒤에는 바꿀 수 없습니다.
+export interface ProblemChanges {
+  title: string
+  tags: string[]
+  memo: string
+}
+
 export const PLATFORMS: Platform[] = ['boj', 'programmers', 'codeforces']
 
 export const PLATFORM_LABELS = {
