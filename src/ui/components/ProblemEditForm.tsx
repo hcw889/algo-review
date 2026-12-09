@@ -1,9 +1,8 @@
 import { useState, type SubmitEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { PLATFORM_LABELS, type Problem, type ProblemChanges } from '../../domain/problem/problem.ts'
-import { parseTags, validateProblemInput } from '../../domain/problem/problemInput.ts'
+import { PLATFORM_LABELS, type Problem } from '../../domain/problem/problem.ts'
 import { canEditDetails } from '../../domain/problem/problemRules.ts'
-import { repositoryFactory } from '../../app/repositories.ts'
+import { createStudyFacade } from '../../app/studyFacade.ts'
 import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
 import { useCurrentUser } from '../../app/authContext.ts'
 
@@ -26,23 +25,15 @@ function ProblemEditForm({ problem }: ProblemEditFormProps) {
     if (!user) {
       return
     }
-
-    const changes: ProblemChanges = {
-      title: title.trim(),
-      tags: parseTags(tagsText),
-      memo: memo.trim(),
-    }
-    // 플랫폼과 번호는 그대로이므로 등록할 때와 같은 검사를 씁니다.
-    const message = validateProblemInput({ platform: problem.platform, number: problem.number, ...changes })
-    if (message !== '') {
-      setErrorMessage(message)
-      return
-    }
-
     setErrorMessage('')
     setSubmitting(true)
     try {
-      await repositoryFactory.createProblemRepository(user.uid).update(problem.key, changes)
+      const message = await createStudyFacade(user.uid).editProblem(problem, { title, tagsText, memo })
+      if (message !== '') {
+        setErrorMessage(message)
+        setSubmitting(false)
+        return
+      }
       navigate(`/problems/${problem.key}`)
     } catch (error) {
       setErrorMessage(`저장하지 못했습니다. ${getErrorMessage(error)}`)

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Problem } from '../../domain/problem/problem.ts'
-import { repositoryFactory } from '../../app/repositories.ts'
+import { createStudyFacade } from '../../app/studyFacade.ts'
 import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
 import { useCurrentUser } from '../../app/authContext.ts'
 
@@ -17,9 +17,8 @@ export function useProblem(problemKey: string | undefined) {
     }
     // 화면을 떠난 뒤에 도착한 결과는 반영하지 않습니다.
     let ignore = false
-    repositoryFactory
-      .createProblemRepository(user.uid)
-      .findByKey(problemKey)
+    createStudyFacade(user.uid)
+      .getProblem(problemKey)
       .then((result) => {
         if (!ignore) {
           setProblem(result)

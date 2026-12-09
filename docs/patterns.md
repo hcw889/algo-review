@@ -10,7 +10,7 @@
 |---|---|---|---|
 | Singleton | `src/data/firebase/FirebaseClient.ts` | 적용 | #16 |
 | Abstract Factory | `src/data/RepositoryFactory.ts`, `src/data/firestore/`, `src/data/memory/` | 적용 | #18 |
-| Facade | `src/services/` | 예정 | |
+| Facade | `src/services/StudyFacade.ts` | 적용 | #21 |
 | Chain of Responsibility | `src/domain/problem/` | 예정 | |
 | State | `src/domain/problem/` | 예정 | |
 | Strategy | `src/domain/review/` | 예정 | |
@@ -176,6 +176,8 @@ classDiagram
 | `repositoryFactory` | 앱이 쓸 구체 팩토리를 한곳에서 고름 | `src/app/repositories.ts` |
 | 화면(페이지, 컴포넌트, 훅) | 클라이언트. 인터페이스만 보고 저장소를 얻어 씀 | `src/ui/` |
 
+Facade를 적용한 뒤(PR #21)에는 화면 대신 `StudyFacade`가 팩토리로 저장소 묶음을 얻고, 화면은 `createStudyFacade(uid)`로 얻은 Facade만 부릅니다.
+
 ### 핵심 코드
 
 `src/data/RepositoryFactory.ts`, `src/app/repositories.ts`
@@ -222,3 +224,158 @@ repositoryFactory.createProblemRepository(user.uid).findAll()
 
 - 장점: 화면은 인터페이스만 알고, 저장 방식은 한곳에서 바꿉니다. 메모리 저장소로 저장이 들어간 흐름도 빠르게 테스트할 수 있습니다.
 - 한계: 저장소마다 Firestore와 메모리 두 구현을 같은 동작(정렬 순서, 없는 문제를 고칠 때의 오류 등)으로 맞춰 유지해야 합니다. 메모리 저장소는 Security Rules를 흉내 내지 않으므로 권한은 Rules 테스트로 따로 확인해야 합니다. 또 화면이 아직 저장소와 도메인 규칙(`applyReview`)을 직접 조합하고 있어서, 이 부분은 다음 패턴인 Facade로 묶습니다.
+
+## Facade: 화면이 부르는 창구를 하나로 모으기
+
+### 해결하려던 문제
+
+- 적용 전(main `e1ee198`)에는 화면 9개 파일이 `repositoryFactory`로 저장소를 직접 얻고, 저장 앞뒤의 일을 각자 조합했습니다.
+  - 복습 기록(`ReviewForm`): 결과와 걸린 시간 검사(`parseMinutes`) → 설정 저장소에서 복습 방식 읽기 → `applyReview`로 상태와 다음 복습일 계산 → 문제 저장소에 저장 → 화면에 보여 줄 문제 합치기를 화면 코드가 차례로 불렀습니다.
+  - 등록 화면과 수정 화면은 입력 다듬기(`normalizeNumber`, `parseTags`, 앞뒤 공백 제거)와 검사(`validateProblemInput`)를 각자 했고, 중복 안내 문장도 등록 화면이 만들었습니다.
+  - 오늘의 복습 화면은 기준 시각(`startOfTomorrow`)을 직접 계산했습니다.
+  - "숙달된 문제는 메모만 고칠 수 있다"는 규칙은 수정 화면이 입력 칸을 막는 것과 Security Rules로만 지켜졌고, 앱의 저장 코드에는 없었습니다.
+- 그래서 화면이 하위 기능(검사, 상태 규칙, 날짜 계산, 저장소 두 개)과 그 순서를 모두 알아야 했습니다. 규칙이 바뀌면 여러 화면을 함께 고쳐야 했고, 이 흐름은 React 컴포넌트 안에 있어 단위 테스트로 확인할 수 없었습니다.
+
+### 선택 이유와 다른 방법과의 차이
+
+- Facade는 여러 하위 기능 앞에 단순한 창구 하나를 두는 패턴입니다. `StudyFacade`는 "문제 등록", "복습 기록"처럼 사용자가 하는 일 단위의 메서드를 주고, 그 안에서 검사, 규칙, 계산, 저장소를 정해진 순서로 부릅니다. 화면은 입력값을 넘기고 결과(안내 문장 또는 바뀐 문제)만 받습니다.
+- 기능마다 커스텀 훅(예: `useRecordReview`)을 만드는 방법은 React 안에서만 쓸 수 있어 테스트에 화면 환경이 필요하고, 규칙이 훅마다 흩어질 수 있습니다.
+- 규칙을 저장소 안에 넣는 방법은 Firestore용과 메모리용 저장소 두 곳에 같은 규칙을 넣어야 하고, 저장과 규칙의 역할이 섞입니다.
+- Mediator는 서로 주고받는 여러 객체 사이를 중재하는 패턴입니다. 여기서는 화면이 아래쪽 기능을 한 방향으로 부르기만 하므로, 창구를 하나로 모으는 Facade가 맞습니다.
+
+### 구조
+
+```mermaid
+classDiagram
+  class StudyFacade {
+    -ProblemRepository problems
+    -SettingsRepository settings
+    +getTodayProblems(now)
+    +getProblems()
+    +getProblem(key)
+    +registerProblem(values) string
+    +editProblem(problem, values) string
+    +deleteProblem(key)
+    +recordReview(problem, result, minutesText) SaveResult
+    +markMastered(problem) SaveResult
+    +getScheduleType()
+    +saveScheduleType(scheduleType)
+  }
+  class problemInput {
+    <<module>>
+    +normalizeNumber()
+    +parseTags()
+    +validateProblemInput()
+  }
+  class problemRules {
+    <<module>>
+    +applyReview()
+    +canEditDetails()
+    +canRecordReview()
+    +canMarkMastered()
+  }
+  class reviewInput {
+    <<module>>
+    +parseMinutes()
+  }
+  class schedule {
+    <<module>>
+    +startOfTomorrow()
+  }
+  Pages ..> StudyFacade : createStudyFacade(uid)
+  StudyFacade ..> RepositoryFactory : 저장소 묶음 만들기
+  StudyFacade --> ProblemRepository
+  StudyFacade --> SettingsRepository
+  StudyFacade ..> problemInput
+  StudyFacade ..> problemRules
+  StudyFacade ..> reviewInput
+  StudyFacade ..> schedule
+```
+
+### 참여 요소와 역할
+
+| 요소 | 패턴에서의 역할 | 위치 |
+|---|---|---|
+| `StudyFacade` | Facade. 사용자가 하는 일 단위의 메서드를 주고, 하위 기능을 정해진 순서로 부름 | `src/services/StudyFacade.ts` |
+| `normalizeNumber`, `parseTags`, `validateProblemInput`, `parseMinutes` | 하위 기능. 입력 다듬기와 검사 | `src/domain/problem/problemInput.ts`, `src/domain/review/reviewInput.ts` |
+| `applyReview`, `canEditDetails`, `canRecordReview`, `canMarkMastered` | 하위 기능. 상태 규칙과 다음 복습일 계산 | `src/domain/problem/problemRules.ts` |
+| `startOfTomorrow` | 하위 기능. 오늘의 복습 기준 시각 | `src/domain/review/schedule.ts` |
+| `ProblemRepository`, `SettingsRepository` | 하위 기능. Abstract Factory로 만든 저장소 묶음 | `src/domain/ports.ts`, `src/data/` |
+| `createStudyFacade(uid)` | 앱에서 고른 저장소 팩토리로 Facade를 만들어 화면에 줌 | `src/app/studyFacade.ts` |
+| 화면(페이지, 컴포넌트, 훅) | 클라이언트. Facade만 부르고 결과를 보여 줌 | `src/ui/` |
+
+하위 기능은 Facade를 모르고 따로 쓸 수 있습니다. 화면은 버튼과 입력 칸을 보여 줄지 정할 때 `canEditDetails`, `canRecordReview`, `canMarkMastered`를 직접 읽지만, 저장하기 전의 확인은 Facade가 다시 합니다.
+
+### 핵심 코드
+
+`src/services/StudyFacade.ts`의 복습 기록
+
+```ts
+async recordReview(problem: Problem, result: ReviewResult | '', minutesText: string): Promise<SaveResult> {
+  if (!canRecordReview(problem)) {
+    return { saved: false, message: '숙달된 문제는 더 복습하지 않습니다.' }
+  }
+  if (result === '') {
+    return { saved: false, message: '풀이 결과를 골라 주세요.' }
+  }
+  const minutes = parseMinutes(minutesText)
+  if (minutes === null) {
+    return { saved: false, message: '걸린 시간은 0부터 600 사이의 정수(분)로 입력해 주세요.' }
+  }
+  const scheduleType = await this.settings.getScheduleType()
+  const changes = applyReview(problem, { result, minutes, reviewedAt: new Date() }, scheduleType)
+  await this.problems.saveReview(problem.key, changes)
+  return { saved: true, problem: { ...problem, ...changes } }
+}
+```
+
+화면에서 쓰는 예(`src/ui/components/ReviewForm.tsx`)
+
+```ts
+const outcome = await createStudyFacade(user.uid).recordReview(problem, result, minutesText)
+if (outcome.saved) {
+  onSaved(outcome.problem)
+} else {
+  setErrorMessage(outcome.message)
+}
+```
+
+### 적용 전후
+
+적용 전 `ReviewForm`의 저장 부분(검사 부분은 생략)
+
+```ts
+const scheduleType = await repositoryFactory.createSettingsRepository(user.uid).getScheduleType()
+const changes = applyReview(problem, { result, minutes, reviewedAt: new Date() }, scheduleType)
+await repositoryFactory.createProblemRepository(user.uid).saveReview(problem.key, changes)
+onSaved({ ...problem, ...changes })
+```
+
+| 항목 | 적용 전 (main `e1ee198`) | 적용 후 (PR #21) |
+|---|---|---|
+| 화면이 아는 것 | 저장소 두 개, 입력 다듬기와 검사 함수, `applyReview`, `startOfTomorrow` | `createStudyFacade(uid)`와 메서드, 결과 모양(안내 문장 또는 바뀐 문제) |
+| 복습 기록 | `ReviewForm`이 검사 → 설정 읽기 → 계산 → 저장 → 합치기를 직접 부름 | `recordReview(problem, result, minutesText)` 한 번 |
+| 등록과 수정의 입력 처리 | 등록 화면과 수정 화면에 따로 | `registerProblem`, `editProblem` 안 |
+| 숙달된 문제의 메모만 수정 | 수정 화면의 입력 칸 막기와 Rules | 여기에 더해 Facade가 제목과 태그를 원래 값으로 저장 |
+| 흐름 테스트 | 테스트가 화면과 같은 순서를 따로 조합(`repositories.test.ts`) | Facade 메서드를 그대로 부름(`StudyFacade.test.ts`) |
+
+### 검증
+
+- `tests/unit/StudyFacade.test.ts`(10개): `MemoryRepositoryFactory`로 만든 Facade로 다음을 확인합니다.
+  - 등록: 입력 다듬기(Codeforces 번호 대문자, 제목 앞뒤 공백, 중복 태그), 잘못된 입력과 중복 안내
+  - 수정: 잘못된 입력 안내, 숙달되지 않은 문제의 수정, 숙달된 문제는 메모만 바뀜
+  - 복습 기록: 결과와 걸린 시간 검사, 첫 풀이 저장, 화면에 돌려준 문제와 저장된 문제가 같음, 기록할 때마다 저장된 복습 방식을 읽음
+  - 숙달: 조건을 채운 문제만 바뀜, 숙달된 문제는 더 기록하지 않음
+  - 오늘의 복습 기준(기록한 다음 날), 삭제, 설정 기본값과 저장, 사용자별 분리
+- 적용 전부터 있던 테스트 40개가 그대로 통과했습니다(모두 50개). 타입 검사, 린트, 빌드도 통과했습니다.
+- 화면 코드(`src/ui/`)에서 `repositoryFactory`, `applyReview`, 입력 다듬기와 검사 함수, `startOfTomorrow`를 부르는 곳이 없는 것을 검색으로 확인했습니다.
+- 화면(2026-12-10, 내장 브라우저, Firestore 팩토리)
+  - 읽기: 오늘의 복습, 문제 목록, 문제 상세, 설정
+  - 안내: 빈 입력, 중복 등록, 결과 미선택, 잘못된 걸린 시간, 빈 제목
+  - 쓰기: 설정 저장, 등록, 기록 두 번(해결 → 복습 중), 수정, 숙달 표시, 숙달 후 메모만 수정(제목과 태그 칸은 막힘), 삭제
+  - 모두 이전과 같이 동작했고 콘솔 오류는 없었습니다.
+
+### 장점과 한계
+
+- 장점: 화면 코드에는 "무엇을 할지"만 남고, 규칙과 순서는 Facade 한곳에 있습니다. 메모리 저장소로 화면이 하던 흐름을 그대로 테스트할 수 있고, 화면에만 있던 숙달 잠금을 저장 코드에서도 지킵니다.
+- 한계: 기능이 늘수록 Facade의 메서드가 많아져 클래스가 커질 수 있습니다. 화면은 버튼을 보여 줄지 정하려고 규칙 함수를 여전히 직접 읽습니다. Facade 안의 입력 검사는 아직 if문을 나열한 것이라 다음 패턴인 Chain of Responsibility로 단계를 나누고, 상태 규칙은 State 패턴으로 옮깁니다.
