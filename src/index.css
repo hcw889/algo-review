@@ -136,6 +136,100 @@ button.secondary {
   align-items: center;
 }
 
+h3 {
+  margin: 0 0 12px;
+  font-size: 1.05rem;
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-size: 0.9rem;
+}
+
+.option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.option-list.horizontal {
+  flex-flow: row wrap;
+  gap: 8px 16px;
+}
+
+.form-card .option,
+.review-form .option {
+  flex-direction: row;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.success {
+  margin: 0;
+  padding: 8px 10px;
+  color: #1a7f37;
+  background-color: #dafbe1;
+  border-radius: 6px;
+}
+
+.hint {
+  margin: 12px 0 0;
+  color: #57606a;
+  font-size: 0.9rem;
+}
+
+.panel {
+  margin-bottom: 24px;
+  padding: 16px;
+  background-color: #ffffff;
+  border: 1px solid #d0d7de;
+  border-radius: 8px;
+}
+
+.review-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.review-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+
+.review-form .error {
+  margin: 0;
+}
+
+.mastery {
+  margin-top: 16px;
+}
+
+.review-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-history li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.9rem;
+}
+
 .auth-switch {
   text-align: center;
 }

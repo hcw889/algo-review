@@ -38,5 +38,6 @@ export function useProblem(problemKey: string | undefined) {
     }
   }, [user, problemKey])
 
-  return { problem, loading, errorMessage }
+  // 기록을 저장한 뒤 화면을 바로 바꿀 수 있도록 setProblem도 돌려줍니다.
+  return { problem, setProblem, loading, errorMessage }
 }

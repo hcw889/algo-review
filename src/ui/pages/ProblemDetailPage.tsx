@@ -1,16 +1,20 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { PLATFORM_LABELS, STATE_LABELS } from '../../domain/problem/problem.ts'
+import { canRecordReview } from '../../domain/problem/problemRules.ts'
 import { deleteProblem } from '../../data/firestore/problemStore.ts'
 import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
 import { useCurrentUser } from '../../app/authContext.ts'
 import { useProblem } from '../hooks/useProblem.ts'
+import MasteryControl from '../components/MasteryControl.tsx'
+import ReviewForm from '../components/ReviewForm.tsx'
+import ReviewHistory from '../components/ReviewHistory.tsx'
 
 function ProblemDetailPage() {
   const user = useCurrentUser()
   const { problemKey } = useParams()
   const navigate = useNavigate()
-  const { problem, loading, errorMessage } = useProblem(problemKey)
+  const { problem, setProblem, loading, errorMessage } = useProblem(problemKey)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
@@ -72,6 +76,19 @@ function ProblemDetailPage() {
         <dt>메모</dt>
         <dd className="memo">{problem.memo !== '' ? problem.memo : '없음'}</dd>
       </dl>
+      <div className="panel">
+        <h3>{problem.state === 'unsolved' ? '풀이 결과 기록' : '복습 결과 기록'}</h3>
+        {canRecordReview(problem) ? (
+          <ReviewForm problem={problem} onSaved={setProblem} />
+        ) : (
+          <p>숙달된 문제는 더 복습하지 않습니다. 메모만 고칠 수 있습니다.</p>
+        )}
+        <MasteryControl problem={problem} onMastered={setProblem} />
+      </div>
+      <div className="panel">
+        <h3>기록</h3>
+        <ReviewHistory reviews={problem.reviews} />
+      </div>
       {deleteError !== '' && (
         <p className="error" role="alert">
           {deleteError}

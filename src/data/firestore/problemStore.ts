@@ -8,11 +8,13 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   type DocumentData,
 } from 'firebase/firestore'
 import { db } from '../firebase/firebase.ts'
 import { makeProblemKey, type Problem, type ProblemChanges, type ProblemInput } from '../../domain/problem/problem.ts'
+import type { ReviewChanges } from '../../domain/problem/problemRules.ts'
 
 function problemsCollection(uid: string) {
   return collection(db, 'users', uid, 'problems')
@@ -62,6 +64,30 @@ export async function updateProblem(uid: string, key: string, changes: ProblemCh
     title: changes.title,
     tags: changes.tags,
     memo: changes.memo,
+    updatedAt: serverTimestamp(),
+  })
+}
+
+export async function saveReview(uid: string, key: string, changes: ReviewChanges): Promise<void> {
+  await updateDoc(doc(problemsCollection(uid), key), {
+    state: changes.state,
+    step: changes.step,
+    nextReviewAt: Timestamp.fromDate(changes.nextReviewAt),
+    // 배열 안에는 serverTimestamp()를 쓸 수 없어 기기 시각을 그대로 저장합니다.
+    reviews: changes.reviews.map((review) => ({
+      result: review.result,
+      minutes: review.minutes,
+      reviewedAt: Timestamp.fromDate(review.reviewedAt),
+    })),
+    updatedAt: serverTimestamp(),
+  })
+}
+
+// 숙달된 문제는 더 복습하지 않으므로 다음 복습일을 비웁니다.
+export async function markMastered(uid: string, key: string): Promise<void> {
+  await updateDoc(doc(problemsCollection(uid), key), {
+    state: 'mastered',
+    nextReviewAt: null,
     updatedAt: serverTimestamp(),
   })
 }

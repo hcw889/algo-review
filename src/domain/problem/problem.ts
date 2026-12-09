@@ -52,6 +52,15 @@ export const NUMBER_EXAMPLES = {
   codeforces: '1234A',
 }
 
+export const REVIEW_RESULTS: ReviewResult[] = ['self', 'hint', 'solution', 'fail']
+
+export const RESULT_LABELS = {
+  self: '혼자 해결',
+  hint: '힌트를 봄',
+  solution: '해설을 봄',
+  fail: '실패',
+}
+
 export const STATE_LABELS = {
   unsolved: '미해결',
   solved: '해결',
