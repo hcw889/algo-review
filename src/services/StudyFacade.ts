@@ -13,6 +13,7 @@ import type ValidationHandler from '../domain/problem/validation/ValidationHandl
 import { createEditChain, createRegisterChain } from '../domain/problem/validation/validationChains.ts'
 import { parseMinutes } from '../domain/review/reviewInput.ts'
 import { startOfTomorrow, type ScheduleType } from '../domain/review/schedule.ts'
+import { strategyFor } from '../domain/review/schedule/scheduleStrategies.ts'
 import type { ProblemRepository, SettingsRepository } from '../domain/ports.ts'
 import type { RepositoryFactory } from '../data/RepositoryFactory.ts'
 
@@ -113,9 +114,9 @@ class StudyFacade {
     if (minutes === null) {
       return { saved: false, message: '걸린 시간은 0부터 600 사이의 정수(분)로 입력해 주세요.' }
     }
-    // 설정을 바꾼 직후에도 맞게 계산하도록 기록할 때마다 복습 방식을 읽습니다.
-    const scheduleType = await this.settings.getScheduleType()
-    const changes = applyReview(problem, { result, minutes, reviewedAt: new Date() }, scheduleType)
+    // 설정을 바꾼 직후에도 맞게 계산하도록 기록할 때마다 복습 방식을 읽어 그 방식의 객체를 넘깁니다.
+    const schedule = strategyFor(await this.settings.getScheduleType())
+    const changes = applyReview(problem, { result, minutes, reviewedAt: new Date() }, schedule)
     await this.problems.saveReview(problem.key, changes)
     return { saved: true, problem: { ...problem, ...changes } }
   }

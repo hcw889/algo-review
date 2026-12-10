@@ -7,7 +7,11 @@ import ReviewingState from '../../src/domain/problem/states/ReviewingState.ts'
 import SolvedState from '../../src/domain/problem/states/SolvedState.ts'
 import UnsolvedState from '../../src/domain/problem/states/UnsolvedState.ts'
 import { stateOf } from '../../src/domain/problem/states/problemStates.ts'
+import FixedIntervalStrategy from '../../src/domain/review/schedule/FixedIntervalStrategy.ts'
+import ResultBasedStrategy from '../../src/domain/review/schedule/ResultBasedStrategy.ts'
 
+const fixed = new FixedIntervalStrategy()
+const resultBased = new ResultBasedStrategy()
 const reviewedAt = new Date(2026, 11, 10, 9, 0)
 
 function makeReviews(results: ReviewResult[]): Review[] {
@@ -66,14 +70,14 @@ describe('기록한 뒤의 다음 상태', () => {
   })
 
   it('해결과 복습 중은 복습 중이 되고, 간격 단계는 복습 방식으로 정한다', () => {
-    expect(new SolvedState().afterReview('fail', 0, 'fixed')).toEqual({ state: 'reviewing', step: 1 })
-    expect(new ReviewingState().afterReview('fail', 2, 'result')).toEqual({ state: 'reviewing', step: 0 })
-    expect(new ReviewingState().afterReview('hint', 2, 'result')).toEqual({ state: 'reviewing', step: 2 })
+    expect(new SolvedState().afterReview('fail', 0, fixed)).toEqual({ state: 'reviewing', step: 1 })
+    expect(new ReviewingState().afterReview('fail', 2, resultBased)).toEqual({ state: 'reviewing', step: 0 })
+    expect(new ReviewingState().afterReview('hint', 2, resultBased)).toEqual({ state: 'reviewing', step: 2 })
   })
 
   it('숙달 상태는 기록을 받지 않는다', () => {
     const mastered = makeProblem('mastered', ['self', 'self'])
     const [review] = makeReviews(['self'])
-    expect(() => applyReview(mastered, review, 'fixed')).toThrow('숙달된 문제는 더 복습하지 않습니다.')
+    expect(() => applyReview(mastered, review, fixed)).toThrow('숙달된 문제는 더 복습하지 않습니다.')
   })
 })

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { ProblemInput } from '../../src/domain/problem/problem.ts'
 import { applyReview } from '../../src/domain/problem/problemRules.ts'
 import { startOfTomorrow } from '../../src/domain/review/schedule.ts'
+import { strategyFor } from '../../src/domain/review/schedule/scheduleStrategies.ts'
 import type { RepositoryFactory } from '../../src/data/RepositoryFactory.ts'
 import MemoryRepositoryFactory from '../../src/data/memory/MemoryRepositoryFactory.ts'
 
@@ -102,7 +103,8 @@ describe('Firebase 없이 흐름 확인', () => {
     }
 
     const reviewedAt = new Date(2026, 11, 9, 20, 0)
-    const changes = applyReview(registered, { result: 'self', minutes: 10, reviewedAt }, await settings.getScheduleType())
+    const schedule = strategyFor(await settings.getScheduleType())
+    const changes = applyReview(registered, { result: 'self', minutes: 10, reviewedAt }, schedule)
     await problems.saveReview('boj-1000', changes)
 
     // 기록한 날에는 오늘의 복습에 없고, 다음 날에는 나온다.

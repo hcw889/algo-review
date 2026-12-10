@@ -1,5 +1,5 @@
 import type { Review, ReviewResult } from '../problem.ts'
-import { nextStep, type ScheduleType } from '../../review/schedule.ts'
+import type { ReviewScheduleStrategy } from '../../review/schedule/ReviewScheduleStrategy.ts'
 import type { ProblemState, ReviewTransition } from './ProblemState.ts'
 
 // 복습하고 있는 문제입니다. 숙달로 바꿀 수 있는 상태는 이 상태뿐입니다.
@@ -21,8 +21,8 @@ class ReviewingState implements ProblemState {
     )
   }
 
-  afterReview(result: ReviewResult, step: number, scheduleType: ScheduleType): ReviewTransition {
-    return { state: 'reviewing', step: nextStep(scheduleType, step, result) }
+  afterReview(result: ReviewResult, step: number, schedule: ReviewScheduleStrategy): ReviewTransition {
+    return { state: 'reviewing', step: schedule.nextStep(step, result) }
   }
 }
 

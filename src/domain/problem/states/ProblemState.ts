@@ -1,5 +1,5 @@
 import type { ProblemStateName, Review, ReviewResult } from '../problem.ts'
-import type { ScheduleType } from '../../review/schedule.ts'
+import type { ReviewScheduleStrategy } from '../../review/schedule/ReviewScheduleStrategy.ts'
 
 // 복습을 기록한 뒤에 바뀔 상태와 간격 단계입니다.
 export interface ReviewTransition {
@@ -13,5 +13,5 @@ export interface ProblemState {
   // 메모 말고 제목과 태그도 고칠 수 있는지 정합니다.
   canEditDetails(): boolean
   canMarkMastered(reviews: Review[]): boolean
-  afterReview(result: ReviewResult, step: number, scheduleType: ScheduleType): ReviewTransition
+  afterReview(result: ReviewResult, step: number, schedule: ReviewScheduleStrategy): ReviewTransition
 }
