@@ -71,6 +71,33 @@ describe('메모리 문제 저장소', () => {
     const due = await problems.findDue(new Date(2026, 11, 11))
     expect(due.map((problem) => problem.key)).toEqual(['programmers-42576', 'boj-2557'])
   })
+
+  it('지운 문제를 restore로 다시 만들면 상태와 기록은 그대로이고 등록일은 다시 만든 시각이다', async () => {
+    const problems = factory.createProblemRepository('userA')
+    await problems.create(input)
+    const reviewedAt = new Date(2026, 11, 9, 20, 0)
+    await problems.saveReview('boj-1000', {
+      state: 'solved',
+      step: 0,
+      nextReviewAt: new Date(2026, 11, 10),
+      reviews: [{ result: 'self', minutes: 10, reviewedAt }],
+    })
+    const before = await problems.findByKey('boj-1000')
+    if (before === null) {
+      throw new Error('등록한 문제를 찾지 못했습니다.')
+    }
+    await problems.remove('boj-1000')
+
+    const restoredAt = new Date()
+    await problems.restore(before)
+    const restored = await problems.findByKey('boj-1000')
+    expect([restored?.state, restored?.nextReviewAt, restored?.reviews]).toEqual([
+      'solved',
+      new Date(2026, 11, 10),
+      before.reviews,
+    ])
+    expect(restored?.createdAt.getTime()).toBeGreaterThanOrEqual(restoredAt.getTime())
+  })
 })
 
 describe('메모리 설정 저장소', () => {
