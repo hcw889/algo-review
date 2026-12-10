@@ -12,7 +12,7 @@
 | Abstract Factory | `src/data/RepositoryFactory.ts`, `src/data/firestore/`, `src/data/memory/` | 적용 | #18 |
 | Facade | `src/services/StudyFacade.ts` | 적용 | #21 |
 | Chain of Responsibility | `src/domain/problem/validation/` | 적용 | #23 |
-| State | `src/domain/problem/` | 예정 | |
+| State | `src/domain/problem/states/` | 적용 | #25 |
 | Strategy | `src/domain/review/` | 예정 | |
 | Command | `src/services/` | 예정 | |
 | Observer | `src/services/` | 예정 | |
@@ -573,3 +573,221 @@ export function validateProblemInput(input: ProblemInput): string {
   - 저장소를 읽는 단계 때문에 모든 단계가 `async`입니다.
   - 등록할 때 같은 문서를 두 번 읽습니다(중복 단계와 `create`).
   - 단계 사이의 순서 조건(중복 단계는 번호 형식 뒤)은 코드가 막아 주지 않습니다. `validationChains.ts`의 주석으로만 남겼습니다.
+
+## State: 문제 상태마다 다른 규칙을 상태 객체에 맡기기
+
+### 해결하려던 문제
+
+- 적용 전(main `d11319c`)에는 `src/domain/problem/problemRules.ts`의 함수 4개가 상태 이름을 직접 비교했습니다.
+  - `canRecordReview`, `canEditDetails`: `problem.state !== 'mastered'`
+  - `canMarkMastered`: `problem.state === 'reviewing'`과 최근 두 기록 조건
+  - `applyReview`: 미해결인지, 해결인지에 따라 if/else로 다음 상태와 간격 단계를 정함
+- 한 상태의 규칙이 여러 함수에 흩어져 있었습니다. 예를 들어 "숙달은 기록과 수정을 막는다"는 두 함수에 따로 있었습니다. 한 상태의 규칙을 바꾸려면 네 함수에서 그 상태를 비교하는 곳을 모두 찾아야 했습니다.
+- `applyReview`에는 숙달 상태를 다루는 코드가 없었습니다. 숙달된 문제를 넘기면 상태는 숙달로 두고 간격만 계산했고, 이를 막는 것은 부르는 쪽(Facade)의 `canRecordReview` 확인뿐이었습니다.
+
+### 선택 이유와 다른 방법과의 차이
+
+- State는 객체의 상태에 따라 달라지는 행동을 상태별 클래스로 나누고, 객체는 지금 상태 객체에 일을 맡기는 패턴입니다.
+  - 상태 4개마다 클래스를 하나 두었습니다. 기록 가능 여부, 수정 가능 여부, 숙달 가능 여부, 기록한 뒤의 다음 상태를 그 클래스가 정합니다.
+  - 다음 상태는 지금 상태 클래스가 정합니다. 예를 들어 `SolvedState`는 기록하면 복습 중으로 갑니다. 그래서 "미해결 → 해결 → 복습 중" 순서가 상태 클래스에 나뉘어 들어 있습니다.
+- 다른 방법과의 차이
+  - if문(적용 전): 상태가 4개이고 규칙이 짧아 읽기는 쉽지만, 같은 상태의 규칙이 함수마다 흩어집니다.
+  - 상태별 값 표(예: `{ mastered: { canEdit: false } }`): 허용 여부는 표로 충분하지만, "실패하면 그대로, 아니면 해결"처럼 상태마다 계산이 다른 전이는 표로 나타내기 어렵습니다.
+  - Strategy: 클래스 구조는 비슷합니다. 하지만 Strategy는 바깥(설정)에서 고른 알고리즘을 바꿔 끼우는 것이고, State는 기록할 때마다 객체 자신의 상태가 바뀌면서 행동이 바뀌는 것입니다. 이 프로젝트에서는 복습 방식 선택이 Strategy(다음 섹션), 문제 상태가 State입니다.
+- 문제는 Firestore 문서라서 상태를 문자열(`state: 'reviewing'`)로 저장합니다. 문서에 객체를 넣을 수 없으므로, 규칙 함수가 `stateOf(problem)`으로 저장된 이름에 맞는 상태 객체를 찾습니다. 상태 객체는 문제마다 다른 값을 갖지 않아 상태마다 하나만 만들어 모든 문제가 함께 씁니다.
+
+### 구조
+
+상태 전이(`docs/data-and-rules.md`의 문제 상태 표와 같습니다)
+
+```mermaid
+stateDiagram-v2
+  state "미해결" as unsolved
+  state "해결" as solved
+  state "복습 중" as reviewing
+  state "숙달" as mastered
+  [*] --> unsolved : 등록
+  unsolved --> unsolved : 실패
+  unsolved --> solved : 혼자 해결, 힌트, 해설
+  solved --> reviewing : 복습 기록
+  reviewing --> reviewing : 복습 기록
+  reviewing --> mastered : 숙달로 표시(최근 두 기록이 혼자 해결)
+```
+
+클래스
+
+```mermaid
+classDiagram
+  class ProblemState {
+    <<interface>>
+    +canRecordReview() boolean
+    +canEditDetails() boolean
+    +canMarkMastered(reviews) boolean
+    +afterReview(result, step, scheduleType) ReviewTransition
+  }
+  class problemStates {
+    <<module>>
+    -STATES
+    +stateOf(problem) ProblemState
+  }
+  class problemRules {
+    <<module>>
+    +canRecordReview(problem)
+    +canEditDetails(problem)
+    +canMarkMastered(problem)
+    +applyReview(problem, review, scheduleType)
+  }
+  class Problem {
+    +state
+    +step
+    +reviews
+  }
+  ProblemState <|.. UnsolvedState
+  ProblemState <|.. SolvedState
+  ProblemState <|.. ReviewingState
+  ProblemState <|.. MasteredState
+  problemStates --> ProblemState : 상태마다 하나
+  problemRules ..> problemStates : stateOf(problem)
+  problemRules ..> Problem
+  StudyFacade ..> problemRules
+  Pages ..> problemRules : 버튼 표시
+```
+
+### 참여 요소와 역할
+
+| 요소 | 패턴에서의 역할 | 위치 |
+|---|---|---|
+| `ProblemState` | State. 상태 하나가 정하는 일(기록, 수정, 숙달 가능 여부와 기록 뒤의 다음 상태)의 모양 | `src/domain/problem/states/ProblemState.ts` |
+| `UnsolvedState` | ConcreteState. 실패하면 그대로, 아니면 해결. 간격은 첫 단계 | `src/domain/problem/states/` |
+| `SolvedState` | ConcreteState. 기록하면 결과와 상관없이 복습 중 | `src/domain/problem/states/` |
+| `ReviewingState` | ConcreteState. 기록해도 복습 중이고, 숙달로 바꿀 수 있는 유일한 상태 | `src/domain/problem/states/` |
+| `MasteredState` | ConcreteState. 기록과 메모 외 수정을 막고, 기록을 넘기면 오류를 냄 | `src/domain/problem/states/` |
+| `Problem`, `problemRules.ts` | Context. `Problem`은 지금 상태의 이름을 저장하고, `problemRules.ts`의 함수가 상태 객체를 찾아 일을 맡김. 화면과 Facade는 이 함수만 부름 | `src/domain/problem/problem.ts`, `src/domain/problem/problemRules.ts` |
+| `stateOf` | 저장된 상태 이름으로 상태 객체를 찾음 | `src/domain/problem/states/problemStates.ts` |
+
+### 핵심 코드
+
+`src/domain/problem/states/ReviewingState.ts`
+
+```ts
+class ReviewingState implements ProblemState {
+  canRecordReview(): boolean {
+    return true
+  }
+
+  canEditDetails(): boolean {
+    return true
+  }
+
+  canMarkMastered(reviews: Review[]): boolean {
+    return (
+      reviews.length >= 2 &&
+      reviews[reviews.length - 1].result === 'self' &&
+      reviews[reviews.length - 2].result === 'self'
+    )
+  }
+
+  afterReview(result: ReviewResult, step: number, scheduleType: ScheduleType): ReviewTransition {
+    return { state: 'reviewing', step: nextStep(scheduleType, step, result) }
+  }
+}
+```
+
+`src/domain/problem/states/UnsolvedState.ts`의 전이
+
+```ts
+afterReview(result: ReviewResult): ReviewTransition {
+  if (result === 'fail') {
+    return { state: 'unsolved', step: 0 }
+  }
+  return { state: 'solved', step: 0 }
+}
+```
+
+`src/domain/problem/problemRules.ts`(Context)
+
+```ts
+export function canMarkMastered(problem: Problem): boolean {
+  return stateOf(problem).canMarkMastered(problem.reviews)
+}
+
+export function applyReview(problem: Problem, review: Review, scheduleType: ScheduleType): ReviewChanges {
+  const next = stateOf(problem).afterReview(review.result, problem.step, scheduleType)
+  return {
+    state: next.state,
+    step: next.step,
+    nextReviewAt: nextReviewDate(review.reviewedAt, next.step),
+    reviews: [...problem.reviews, review],
+  }
+}
+```
+
+### 적용 전후
+
+적용 전 `applyReview`
+
+```ts
+export function applyReview(problem: Problem, review: Review, scheduleType: ScheduleType): ReviewChanges {
+  let state = problem.state
+  let step = 0
+  if (problem.state === 'unsolved') {
+    if (review.result !== 'fail') {
+      state = 'solved'
+    }
+  } else {
+    if (problem.state === 'solved') {
+      state = 'reviewing'
+    }
+    step = nextStep(scheduleType, problem.step, review.result)
+  }
+
+  return {
+    state,
+    step,
+    nextReviewAt: nextReviewDate(review.reviewedAt, step),
+    reviews: [...problem.reviews, review],
+  }
+}
+```
+
+| 항목 | 적용 전 (main `d11319c`) | 적용 후 (PR #25) |
+|---|---|---|
+| 상태별 규칙의 위치 | `problemRules.ts`의 함수 4개에 if문으로 나뉨 | 상태 클래스 4개에 상태별로 모임 |
+| 다음 상태를 정하는 곳 | `applyReview`의 if/else | 지금 상태 클래스의 `afterReview` |
+| 한 상태의 규칙을 바꿀 때 | 네 함수에서 그 상태를 비교하는 곳을 모두 찾아 고침 | 그 상태의 클래스 하나를 고침 |
+| 숙달된 문제에 기록 | `applyReview`는 막지 않음(Facade의 확인만) | `MasteredState`가 오류를 냄 |
+| 화면과 Facade가 부르는 함수 | `canRecordReview`, `canEditDetails`, `canMarkMastered`, `applyReview` | 그대로(이름과 인자가 같음) |
+| 상태 이름 타입 | `ProblemState` | `ProblemStateName`(`ProblemState`는 상태 객체의 인터페이스 이름으로 씀) |
+
+### 검증
+
+- `tests/unit/problemRules.test.ts`(적용 전부터 있던 10개): 상태 이름 타입만 `ProblemStateName`으로 바꾸고 검사 내용은 그대로 두었으며, 모두 통과했습니다. 적용 전후의 규칙이 같다는 근거입니다.
+- `tests/unit/problemStates.test.ts`(6개)
+  - `stateOf`가 저장된 이름에 맞는 상태 객체를 주고, 같은 상태는 같은 객체를 함께 씀
+  - 숙달 상태만 기록과 메모 외 수정을 막음
+  - 숙달로 바꿀 수 있는 상태는 복습 중뿐이고, 최근 두 기록이 혼자 해결이어야 함
+  - 미해결은 실패하면 그대로, 아니면 해결(첫 단계)
+  - 해결과 복습 중은 복습 중이 되고, 간격 단계는 복습 방식으로 정함
+  - 숙달된 문제를 `applyReview`에 넘기면 오류
+- 모두 61개가 통과했습니다. 기존 55개는 `problemRules.test.ts`의 타입 이름 3줄 말고는 바꾸지 않았습니다. 타입 검사, 린트, 빌드도 통과했습니다.
+- 화면(2026-12-10, 내장 브라우저, Firestore 저장소, 테스트 문제 백준 1001)
+  - 등록하면 미해결이고, 실패를 기록해도 미해결로 남으며 다음 복습은 1일 뒤입니다.
+  - 혼자 해결을 기록하면 해결이 되고, 기록 폼 제목이 "복습 결과 기록"으로 바뀝니다.
+  - 혼자 해결을 한 번 더 기록하면 복습 중(다음 복습 12/13, 풀이 결과 기반)이 되고 "숙달로 표시" 버튼이 나옵니다.
+  - 숙달로 표시하면 다음 복습이 없어지고 기록 폼 대신 안내가 나옵니다. 새로고침한 뒤에도 같습니다.
+  - 수정 화면에서 제목과 태그 칸은 막히고 메모 칸만 쓸 수 있습니다.
+  - 확인한 뒤 문제를 지웠고, 콘솔 오류는 없었습니다.
+
+### 장점과 한계
+
+- 장점
+  - 한 상태의 규칙이 클래스 하나에 모였습니다. 숙달 상태가 무엇을 막는지는 `MasteredState`만 보면 됩니다.
+  - 다음 상태를 지금 상태가 정하므로 전이 순서가 상태 클래스에 드러납니다.
+  - 화면과 Facade는 바꾸지 않았고, 적용 전 테스트가 그대로 통과합니다.
+  - 숙달된 문제에 기록하는 잘못을 부르는 쪽의 확인 없이도 도메인 코드가 막습니다.
+- 한계
+  - 상태가 문서에 문자열로 저장되어, Context가 상태 객체를 직접 들고 있는 교과서 구조와 다릅니다. 규칙 함수가 부를 때마다 `stateOf`로 상태 객체를 찾습니다.
+  - 상태 클래스 사이에 같은 코드가 있습니다. `SolvedState`와 `ReviewingState`의 `afterReview`는 내용이 같고(둘 다 복습 중으로 가고 간격을 같은 방식으로 계산), 세 상태의 `canRecordReview`는 모두 `true`입니다.
+  - 복습 중 → 숙달 전이는 상태 객체가 허용 여부만 정하고, 실제로 바꾸는 일은 Facade와 저장소의 `markMastered`가 합니다.
+  - 화면의 표시 두 곳(상세 화면의 "풀이/복습 결과 기록" 제목, 숙달 안내를 복습 중에만 보여 주기)은 아직 상태 이름을 직접 비교합니다.
+  - 간격 단계 계산은 아직 `nextStep`의 if문입니다. 다음 패턴인 Strategy로 옮깁니다.
