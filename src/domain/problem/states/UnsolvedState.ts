@@ -15,6 +15,10 @@ class UnsolvedState implements ProblemState {
     return false
   }
 
+  canUndoDelete(): boolean {
+    return true
+  }
+
   afterReview(result: ReviewResult): ReviewTransition {
     if (result === 'fail') {
       return { state: 'unsolved', step: 0 }

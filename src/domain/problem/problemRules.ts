@@ -6,7 +6,8 @@ import { stateOf } from './states/problemStates.ts'
 export interface ReviewChanges {
   state: ProblemStateName
   step: number
-  nextReviewAt: Date
+  // 첫 기록을 실행 취소하면 다음 복습일이 없던 때로 돌아가므로 비어 있을 수 있습니다.
+  nextReviewAt: Date | null
   reviews: Review[]
 }
 
@@ -21,6 +22,10 @@ export function canEditDetails(problem: Problem): boolean {
 
 export function canMarkMastered(problem: Problem): boolean {
   return stateOf(problem).canMarkMastered(problem.reviews)
+}
+
+export function canUndoDelete(problem: Problem): boolean {
+  return stateOf(problem).canUndoDelete()
 }
 
 // 다음 상태와 간격 단계는 지금 상태가 정하고, 다음 복습일과 기록 목록은 어느 상태에서나 같은 방식으로 만듭니다.

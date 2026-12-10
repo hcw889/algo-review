@@ -7,7 +7,13 @@ import {
   type ReviewResult,
 } from '../domain/problem/problem.ts'
 import { normalizeNumber, parseTags } from '../domain/problem/problemInput.ts'
-import { applyReview, canEditDetails, canMarkMastered, canRecordReview } from '../domain/problem/problemRules.ts'
+import {
+  applyReview,
+  canEditDetails,
+  canMarkMastered,
+  canRecordReview,
+  canUndoDelete,
+} from '../domain/problem/problemRules.ts'
 import { duplicateMessage } from '../domain/problem/validation/DuplicateHandler.ts'
 import type ValidationHandler from '../domain/problem/validation/ValidationHandler.ts'
 import { createEditChain, createRegisterChain } from '../domain/problem/validation/validationChains.ts'
@@ -16,6 +22,10 @@ import { startOfTomorrow, type ScheduleType } from '../domain/review/schedule.ts
 import { strategyFor } from '../domain/review/schedule/scheduleStrategies.ts'
 import type { ProblemRepository, SettingsRepository } from '../domain/ports.ts'
 import type { RepositoryFactory } from '../data/RepositoryFactory.ts'
+import type CommandHistory from './commands/CommandHistory.ts'
+import DeleteProblemCommand from './commands/DeleteProblemCommand.ts'
+import EditProblemCommand from './commands/EditProblemCommand.ts'
+import RecordReviewCommand from './commands/RecordReviewCommand.ts'
 
 // 화면에서 입력한 그대로의 값입니다. 다듬고 검사하는 일은 StudyFacade가 합니다.
 export interface ProblemFormValues {
@@ -35,18 +45,23 @@ export interface ProblemEditValues {
 // 저장하지 않았으면 안내 문장을, 저장했으면 바뀐 문제를 돌려줍니다.
 export type SaveResult = { saved: false; message: string } | { saved: true; problem: Problem }
 
-// 화면이 부르는 하나뿐인 창구입니다. 입력 검사, 상태 규칙, 복습일 계산, 저장소를 뒤에 숨깁니다.
+// 되돌렸으면 되돌린 작업의 이름을, 되돌리지 못했으면 이유를 돌려줍니다.
+export type UndoResult = { undone: false; message: string } | { undone: true; label: string }
+
+// 화면이 부르는 하나뿐인 창구입니다. 입력 검사, 상태 규칙, 복습일 계산, 저장소, 작업 이력을 뒤에 숨깁니다.
 class StudyFacade {
   private readonly problems: ProblemRepository
   private readonly settings: SettingsRepository
   private readonly registerChecks: ValidationHandler
   private readonly editChecks: ValidationHandler
+  private readonly history: CommandHistory
 
-  constructor(factory: RepositoryFactory, uid: string) {
+  constructor(factory: RepositoryFactory, uid: string, history: CommandHistory) {
     this.problems = factory.createProblemRepository(uid)
     this.settings = factory.createSettingsRepository(uid)
     this.registerChecks = createRegisterChain(this.problems)
     this.editChecks = createEditChain()
+    this.history = history
   }
 
   getTodayProblems(now: Date): Promise<Problem[]> {
@@ -95,12 +110,17 @@ class StudyFacade {
     if (message !== '') {
       return message
     }
-    await this.problems.update(problem.key, changes)
+    await this.history.run(new EditProblemCommand(this.problems, problem, changes))
     return ''
   }
 
-  deleteProblem(key: string): Promise<void> {
-    return this.problems.remove(key)
+  async deleteProblem(problem: Problem): Promise<void> {
+    if (canUndoDelete(problem)) {
+      await this.history.run(new DeleteProblemCommand(this.problems, problem))
+      return
+    }
+    await this.problems.remove(problem.key)
+    this.history.forget(problem.key)
   }
 
   async recordReview(problem: Problem, result: ReviewResult | '', minutesText: string): Promise<SaveResult> {
@@ -117,16 +137,37 @@ class StudyFacade {
     // 설정을 바꾼 직후에도 맞게 계산하도록 기록할 때마다 복습 방식을 읽어 그 방식의 객체를 넘깁니다.
     const schedule = strategyFor(await this.settings.getScheduleType())
     const changes = applyReview(problem, { result, minutes, reviewedAt: new Date() }, schedule)
-    await this.problems.saveReview(problem.key, changes)
+    await this.history.run(new RecordReviewCommand(this.problems, problem, changes))
     return { saved: true, problem: { ...problem, ...changes } }
   }
 
+  // 숙달 표시는 되돌리지 않으므로, 이 문제의 이전 작업도 되돌릴 수 없게 이력에서 뺍니다.
   async markMastered(problem: Problem): Promise<SaveResult> {
     if (!canMarkMastered(problem)) {
       return { saved: false, message: "최근 두 기록이 모두 '혼자 해결'일 때만 숙달로 표시할 수 있습니다." }
     }
     await this.problems.markMastered(problem.key)
+    this.history.forget(problem.key)
     return { saved: true, problem: { ...problem, state: 'mastered', nextReviewAt: null } }
+  }
+
+  // 되돌릴 작업이 없으면 빈 문자열을 돌려줍니다.
+  lastActionLabel(): string {
+    const command = this.history.last()
+    return command === null ? '' : command.label
+  }
+
+  async undoLast(): Promise<UndoResult> {
+    const label = this.lastActionLabel()
+    const message = await this.history.undoLast()
+    if (message !== '') {
+      return { undone: false, message }
+    }
+    return { undone: true, label }
+  }
+
+  setHistoryListener(listener: (() => void) | null): void {
+    this.history.setListener(listener)
   }
 
   getScheduleType(): Promise<ScheduleType> {

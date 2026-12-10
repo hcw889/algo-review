@@ -3,6 +3,7 @@ import type { Problem } from '../../src/domain/problem/problem.ts'
 import { nextReviewDate } from '../../src/domain/review/schedule.ts'
 import MemoryProblemRepository from '../../src/data/memory/MemoryProblemRepository.ts'
 import MemoryRepositoryFactory from '../../src/data/memory/MemoryRepositoryFactory.ts'
+import CommandHistory from '../../src/services/commands/CommandHistory.ts'
 import StudyFacade, { type ProblemFormValues } from '../../src/services/StudyFacade.ts'
 
 const values: ProblemFormValues = { platform: 'boj', number: '1000', title: 'A+B', tagsText: '구현', memo: '' }
@@ -12,7 +13,7 @@ let facade: StudyFacade
 
 beforeEach(() => {
   factory = new MemoryRepositoryFactory()
-  facade = new StudyFacade(factory, 'userA')
+  facade = new StudyFacade(factory, 'userA', new CommandHistory())
 })
 
 async function getSaved(key: string): Promise<Problem> {
@@ -147,7 +148,7 @@ describe('StudyFacade 오늘의 복습, 삭제, 설정', () => {
     const nextDay = new Date(reviewedAt.getFullYear(), reviewedAt.getMonth(), reviewedAt.getDate() + 1, 9, 0)
     expect((await facade.getTodayProblems(nextDay)).map((problem) => problem.key)).toEqual(['boj-1000'])
 
-    await facade.deleteProblem('boj-1000')
+    await facade.deleteProblem(await getSaved('boj-1000'))
     expect(await facade.getProblems()).toEqual([])
     expect(await facade.getTodayProblems(nextDay)).toEqual([])
   })
@@ -160,7 +161,7 @@ describe('StudyFacade 오늘의 복습, 삭제, 설정', () => {
 
   it('다른 사용자의 Facade와 데이터가 섞이지 않는다', async () => {
     await facade.registerProblem(values)
-    const other = new StudyFacade(factory, 'userB')
+    const other = new StudyFacade(factory, 'userB', new CommandHistory())
     expect(await other.getProblems()).toEqual([])
     expect(await other.registerProblem(values)).toBe('')
   })

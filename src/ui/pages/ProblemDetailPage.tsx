@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { PLATFORM_LABELS, STATE_LABELS } from '../../domain/problem/problem.ts'
-import { canRecordReview } from '../../domain/problem/problemRules.ts'
+import { canRecordReview, canUndoDelete } from '../../domain/problem/problemRules.ts'
 import { createStudyFacade } from '../../app/studyFacade.ts'
 import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
 import { useCurrentUser } from '../../app/authContext.ts'
@@ -26,7 +26,7 @@ function ProblemDetailPage() {
     setDeleteError('')
     setDeleting(true)
     try {
-      await createStudyFacade(user.uid).deleteProblem(problem.key)
+      await createStudyFacade(user.uid).deleteProblem(problem)
       navigate('/problems')
     } catch (error) {
       setDeleteError(`삭제하지 못했습니다. ${getErrorMessage(error)}`)
@@ -96,7 +96,11 @@ function ProblemDetailPage() {
       )}
       {confirmingDelete ? (
         <div className="confirm-box">
-          <p>이 문제와 복습 기록을 모두 지웁니다. 삭제할까요?</p>
+          <p>
+            {canUndoDelete(problem)
+              ? '이 문제와 복습 기록을 모두 지웁니다. 삭제할까요?'
+              : '숙달된 문제는 지운 뒤 되돌릴 수 없습니다. 이 문제와 복습 기록을 모두 지울까요?'}
+          </p>
           <div className="form-actions">
             <button type="button" className="danger" onClick={handleDelete} disabled={deleting}>
               {deleting ? '삭제하는 중...' : '삭제'}
