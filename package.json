@@ -12,7 +12,8 @@
     "lint": "oxlint",
     "build": "node scripts/check-env.mjs && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run tests/unit",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-algo-review \"vitest run tests/rules\""
   },
   "dependencies": {
     "firebase": "12.19.0",
@@ -21,10 +22,12 @@
     "react-router": "7.18.7"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "5.0.2",
     "@types/node": "24.19.4",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
+    "firebase-tools": "15.39.0",
     "oxlint": "1.95.0",
     "typescript": "7.0.2",
     "vite": "8.3.3",
