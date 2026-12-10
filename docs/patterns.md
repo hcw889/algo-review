@@ -14,7 +14,7 @@
 | Chain of Responsibility | `src/domain/problem/validation/` | 적용 | #23 |
 | State | `src/domain/problem/states/` | 적용 | #25 |
 | Strategy | `src/domain/review/schedule/` | 적용 | #27 |
-| Command | `src/services/` | 예정 | |
+| Command | `src/services/commands/` | 적용 | #29 |
 | Observer | `src/services/` | 예정 | |
 
 ## Singleton: Firebase 연결을 하나만 만들기
@@ -307,6 +307,8 @@ classDiagram
 하위 기능은 Facade를 모르고 따로 쓸 수 있습니다. 화면은 버튼과 입력 칸을 보여 줄지 정할 때 `canEditDetails`, `canRecordReview`, `canMarkMastered`를 직접 읽지만, 저장하기 전의 확인은 Facade가 다시 합니다.
 
 Chain of Responsibility를 적용한 뒤(PR #23)에는 Facade가 `validateProblemInput` 대신 검사 사슬을 부릅니다. 생성자에서 등록용과 수정용 사슬을 만들어 첫 단계를 가지고 있습니다.
+
+Command를 적용한 뒤(PR #29)에는 Facade가 기록, 수정, 삭제를 명령 객체로 만들어 작업 이력(`CommandHistory`)에 넘기고, 실행 취소 메서드(`undoLast`, `lastActionLabel`)를 더해 화면에 줍니다.
 
 ### 핵심 코드
 
@@ -667,6 +669,8 @@ classDiagram
 
 Strategy를 적용한 뒤(PR #27)에는 `afterReview`와 `applyReview`가 방식 이름(`scheduleType`) 대신 방식 객체(`ReviewScheduleStrategy`)를 받고, `nextStep(scheduleType, ...)` 대신 그 객체의 `nextStep`을 부릅니다.
 
+Command를 적용하면서(PR #29) 상태 인터페이스에 `canUndoDelete()`(지운 뒤 실행 취소로 다시 만들 수 있는지)를 더했습니다. 숙달 상태만 `false`이고, 상태 클래스 네 개에 메서드 하나씩만 더하면 됐습니다.
+
 ### 핵심 코드
 
 `src/domain/problem/states/ReviewingState.ts`
@@ -954,3 +958,200 @@ export function nextStep(scheduleType: ScheduleType, step: number, result: Revie
   - 방식이 두 개이고 계산이 짧아서, if문보다 클래스와 파일이 많습니다.
   - 방식 이름 타입(`ScheduleType`)과 설정 화면의 이름, 설명(`SCHEDULE_TYPE_LABELS`, `SCHEDULE_TYPE_DESCRIPTIONS`)은 방식 클래스 밖에 있습니다. 방식을 더하면 이곳도 함께 고쳐야 합니다.
   - 두 방식은 같은 간격 표(1, 3, 7, 14, 30일)를 씁니다. 방식마다 다른 간격 표가 필요해지면 날짜 계산(`nextReviewDate`)도 방식 객체로 옮겨야 합니다.
+
+## Command: 기록, 수정, 삭제를 되돌릴 수 있게 하기
+
+### 해결하려던 문제
+
+- 적용 전(main `1534c2a`)에는 `StudyFacade`가 저장소 메서드(`saveReview`, `update`, `remove`)를 바로 불렀습니다. 저장한 뒤에는 무엇을 바꿨는지 남지 않아, 잘못 누른 기록이나 삭제를 되돌릴 방법이 없었습니다.
+- 되돌리려면 작업마다 "되돌릴 때 필요한 이전 값"을 보관하고, 여러 작업의 순서를 기억해야 합니다. 이를 Facade의 메서드마다 따로 만들면 같은 일을 작업 수만큼 반복하게 됩니다.
+
+### 선택 이유와 다른 방법과의 차이
+
+- Command는 요청 하나를 객체로 만들어, 실행에 필요한 것과 되돌리는 방법을 그 객체에 담는 패턴입니다. 요청이 객체이므로 쌓아 두었다가 나중에 되돌릴 수 있습니다.
+  - 기록, 수정, 삭제가 각각 명령 클래스입니다. 만들 때 이전 값(기록 전 상태와 기록 목록, 수정 전 제목·태그·메모, 지우기 전 문제 전체)을 받아 둡니다.
+  - `CommandHistory`는 명령이 무슨 일을 하는지 모르고 `execute`와 `undo`만 부릅니다. 성공한 명령을 쌓아 두었다가 마지막 것부터 되돌립니다.
+- 다른 방법과의 차이
+  - Facade 메서드마다 되돌리기 메서드를 따로 만들기: 이전 값 보관과 되돌리기가 Facade에 흩어지고, 작업 순서를 기억할 곳이 따로 필요합니다.
+  - 문서 전체를 저장해 두었다가 덮어쓰기(Memento): 기록과 수정은 이렇게 되돌릴 수 있지만, 삭제는 "다시 만들기"라서 작업 종류마다 되돌리는 방법이 다릅니다. 그 차이를 담을 곳이 결국 작업마다 필요합니다. 여기서는 각 명령이 되돌릴 때 필요한 값만 받아 두어 Memento의 역할을 일부 함께 합니다.
+
+### 구조
+
+```mermaid
+classDiagram
+  class Command {
+    <<interface>>
+    +label
+    +problemKey
+    +execute()
+    +undo() string
+  }
+  class RecordReviewCommand {
+    -before
+    -after
+  }
+  class EditProblemCommand {
+    -before
+    -after
+  }
+  class DeleteProblemCommand {
+    -problem
+  }
+  class CommandHistory {
+    -done
+    +run(command)
+    +last() Command
+    +undoLast() string
+    +forget(problemKey)
+    +setListener(listener)
+  }
+  class ProblemRepository {
+    <<interface>>
+    +saveReview(key, changes)
+    +update(key, changes)
+    +remove(key)
+    +restore(problem)
+  }
+  Command <|.. RecordReviewCommand
+  Command <|.. EditProblemCommand
+  Command <|.. DeleteProblemCommand
+  CommandHistory o-- Command : 쌓아 둠
+  RecordReviewCommand --> ProblemRepository
+  EditProblemCommand --> ProblemRepository
+  DeleteProblemCommand --> ProblemRepository
+  StudyFacade ..> RecordReviewCommand : 만듦
+  StudyFacade ..> EditProblemCommand : 만듦
+  StudyFacade ..> DeleteProblemCommand : 만듦
+  StudyFacade --> CommandHistory : run, undoLast
+  UndoBar ..> StudyFacade : undoLast
+```
+
+### 참여 요소와 역할
+
+| 요소 | 패턴에서의 역할 | 위치 |
+|---|---|---|
+| `Command` | Command. 작업 이름(`label`), 대상 문제(`problemKey`), `execute`, `undo`의 모양 | `src/services/commands/Command.ts` |
+| `RecordReviewCommand`, `EditProblemCommand`, `DeleteProblemCommand` | ConcreteCommand. 만들 때 이전 값과 바꿀 값을 받아 두고, 저장소에 실행과 되돌리기를 시킴 | `src/services/commands/` |
+| `ProblemRepository` | Receiver. 실제로 Firestore(테스트에서는 메모리)에 씀. 삭제를 되돌리려고 `restore`를 더함 | `src/domain/ports.ts`, `src/data/` |
+| `CommandHistory` | Invoker. 명령을 실행하고 성공한 것만 쌓아 두었다가 마지막 것부터 되돌림. 숙달된 문제의 명령은 뺌 | `src/services/commands/CommandHistory.ts` |
+| `StudyFacade` | Client. 기록, 수정, 삭제 요청을 받으면 명령을 만들어 이력에 넘기고, 실행 취소 요청을 이력에 전달 | `src/services/StudyFacade.ts` |
+| `createStudyFacade` | 사용자마다 이력을 하나 만들어, 화면마다 새로 만드는 Facade가 함께 쓰게 함 | `src/app/studyFacade.ts` |
+| `UndoBar` | 마지막 작업 이름과 "실행 취소" 버튼을 보여 줌. 되돌린 뒤에는 화면 부분을 새로 그려 데이터를 다시 읽게 함 | `src/ui/components/UndoBar.tsx`, `AppLayout.tsx` |
+
+- 되돌릴 수 없는 작업은 섹션 4에서 정한 대로 둡니다.
+  - 숙달 표시: 이력에 넣지 않습니다. 숙달된 문서는 Rules가 메모 말고는 바꾸지 못하게 하므로, 숙달로 바꿀 때 그 문제의 이전 명령도 이력에서 뺍니다(`forget`).
+  - 숙달된 문제의 삭제: Rules가 숙달 상태로 문서를 새로 만드는 것을 거절하므로 이력에 넣지 않습니다. 되돌릴 수 있는지는 상태 객체가 답합니다(`canUndoDelete`).
+
+### 핵심 코드
+
+`src/services/commands/RecordReviewCommand.ts`
+
+```ts
+constructor(problems: ProblemRepository, problem: Problem, after: ReviewChanges) {
+  this.problems = problems
+  this.problemKey = problem.key
+  this.label = `${problemLabel(problem)} 복습 기록`
+  this.before = {
+    state: problem.state,
+    step: problem.step,
+    nextReviewAt: problem.nextReviewAt,
+    reviews: problem.reviews,
+  }
+  this.after = after
+}
+
+execute(): Promise<void> {
+  return this.problems.saveReview(this.problemKey, this.after)
+}
+
+async undo(): Promise<string> {
+  await this.problems.saveReview(this.problemKey, this.before)
+  return ''
+}
+```
+
+`src/services/commands/CommandHistory.ts`
+
+```ts
+async run(command: Command): Promise<void> {
+  await command.execute()
+  this.done.push(command)
+  this.notify()
+}
+
+async undoLast(): Promise<string> {
+  const command = this.last()
+  if (command === null) {
+    return '되돌릴 작업이 없습니다.'
+  }
+  const message = await command.undo()
+  if (message !== '') {
+    return message
+  }
+  this.done = this.done.filter((item) => item !== command)
+  this.notify()
+  return ''
+}
+```
+
+### 적용 전후
+
+적용 전 `StudyFacade`
+
+```ts
+await this.problems.saveReview(problem.key, changes)
+
+deleteProblem(key: string): Promise<void> {
+  return this.problems.remove(key)
+}
+```
+
+적용 후 `StudyFacade`
+
+```ts
+await this.history.run(new RecordReviewCommand(this.problems, problem, changes))
+
+async deleteProblem(problem: Problem): Promise<void> {
+  if (canUndoDelete(problem)) {
+    await this.history.run(new DeleteProblemCommand(this.problems, problem))
+    return
+  }
+  await this.problems.remove(problem.key)
+  this.history.forget(problem.key)
+}
+```
+
+| 항목 | 적용 전 (main `1534c2a`) | 적용 후 (PR #29) |
+|---|---|---|
+| 기록, 수정, 삭제 | Facade가 저장소를 바로 부름 | Facade가 명령 객체를 만들고 이력이 실행 |
+| 되돌리기 | 없음 | 마지막 작업부터 차례로 |
+| 이전 값 보관 | 없음 | 명령이 만들 때 받아 둠 |
+| 되돌릴 수 없는 작업 | 해당 없음 | 숙달 표시(그 문제의 명령을 이력에서 뺌), 숙달된 문제의 삭제(이력에 넣지 않음) |
+| 저장소 | `restore` 없음, 기록 저장 때 다음 복습일은 항상 날짜 | `restore` 추가, 첫 기록을 되돌리면 다음 복습일을 비움 |
+
+### 검증
+
+- `tests/unit/undo.test.ts`(8개)
+  - `CommandHistory`: 마지막 명령부터 되돌림, 실행에 실패한 명령은 쌓지 않음, 되돌리지 못하면 이유를 주고 이력에 남김, `forget`은 그 문제의 명령만 뺌, 이력이 바뀔 때마다 알림
+  - Facade와 메모리 저장소: 기록을 두 번 되돌리면 등록 직후로 돌아감(다음 복습일 비움, 기록 목록 비움), 수정 되돌리기, 삭제 되돌리기(기록까지 다시 만듦)와 같은 문제를 다시 등록했을 때의 거절, 숙달 뒤 그 문제의 명령만 빠짐, 숙달된 문제의 삭제는 이력에 없음, 삭제를 되돌릴 수 없는 상태는 숙달뿐
+- `tests/unit/repositories.test.ts`에 `restore` 테스트 1개를 더했습니다.
+- 모두 73개가 통과했습니다. 기존 64개는 `StudyFacade.test.ts`의 생성자 인자와 `deleteProblem` 인자 세 줄만 바꿨습니다. 타입 검사, 린트, 빌드도 통과했습니다.
+- 화면(2026-12-10, 내장 브라우저, Firestore 저장소, 테스트 문제 백준 1001)
+  - 첫 기록 뒤 실행 취소: 미해결, 다음 복습 없음, 기록 0회로 돌아갔습니다. Rules가 다음 복습일이 비어 있고 기록 목록이 빈 수정을 허용하는 것도 확인했습니다.
+  - 수정 뒤 실행 취소: 제목과 메모가 원래대로 돌아갔습니다.
+  - 기록 뒤 삭제하고 목록에서 실행 취소: 기록(걸린 시간 12분)까지 다시 생겼고, 등록일이 되돌린 시각이라 목록 맨 위에 나왔습니다. 위쪽 줄은 그 전 작업(복습 기록)을 보여 주었습니다.
+  - 새로고침: 데이터는 그대로였고 실행 취소 줄은 사라졌습니다(이력은 메모리에만 있음).
+  - 복습 기록 뒤 숙달 표시: 실행 취소 줄이 사라졌습니다. 숙달된 문제를 지울 때는 "되돌릴 수 없습니다" 확인 문구가 나왔고, 지운 뒤 실행 취소 줄이 나오지 않았습니다.
+  - 확인하는 동안 새 콘솔 오류는 없었습니다.
+
+### 장점과 한계
+
+- 장점
+  - 작업마다 "어떻게 실행하고 어떻게 되돌리는지"가 명령 클래스 하나에 모입니다. 작업을 더할 때는 명령 클래스를 하나 만들면 되고, `CommandHistory`와 실행 취소 버튼은 그대로 씁니다.
+  - 실패한 작업은 이력에 들어가지 않고, 되돌리지 못하면 이유를 보여 주고 이력에 남깁니다.
+- 한계
+  - 이력이 브라우저 메모리에만 있어, 새로고침하거나 다른 기기에서는 되돌릴 수 없습니다.
+  - 명령은 만들 때의 값으로 되돌립니다. 그 사이 다른 창이나 기기에서 같은 문제를 바꾸면 그 변경을 덮어쓸 수 있습니다.
+  - 삭제를 되돌리면 등록일이 되돌린 시각으로 바뀝니다(Rules의 `createdAt == request.time`).
+  - 되돌린 작업을 다시 실행하는 기능(redo)은 없습니다.
+  - 이력의 변화를 받는 함수는 하나만 둘 수 있어, 지금은 실행 취소 줄만 이력을 지켜봅니다.
