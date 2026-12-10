@@ -8,6 +8,7 @@ import ProblemEditPage from '../ui/pages/ProblemEditPage.tsx'
 import ProblemListPage from '../ui/pages/ProblemListPage.tsx'
 import SettingsPage from '../ui/pages/SettingsPage.tsx'
 import SignupPage from '../ui/pages/SignupPage.tsx'
+import StatsPage from '../ui/pages/StatsPage.tsx'
 import { useCurrentUser } from './authContext.ts'
 
 function App() {
@@ -32,6 +33,7 @@ function App() {
         <Route path="/problems/new" element={<ProblemCreatePage />} />
         <Route path="/problems/:problemKey" element={<ProblemDetailPage />} />
         <Route path="/problems/:problemKey/edit" element={<ProblemEditPage />} />
+        <Route path="/stats" element={<StatsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

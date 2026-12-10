@@ -61,6 +61,8 @@ export const RESULT_LABELS = {
   fail: '실패',
 }
 
+export const PROBLEM_STATES: ProblemStateName[] = ['unsolved', 'solved', 'reviewing', 'mastered']
+
 export const STATE_LABELS = {
   unsolved: '미해결',
   solved: '해결',

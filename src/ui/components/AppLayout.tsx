@@ -4,6 +4,7 @@ import { signOut } from 'firebase/auth'
 import FirebaseClient from '../../data/firebase/FirebaseClient.ts'
 import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
 import { useCurrentUser } from '../../app/authContext.ts'
+import NoticeBar from './NoticeBar.tsx'
 import UndoBar from './UndoBar.tsx'
 
 function AppLayout() {
@@ -38,6 +39,7 @@ function AppLayout() {
           문제 목록
         </NavLink>
         <NavLink to="/problems/new">문제 등록</NavLink>
+        <NavLink to="/stats">통계</NavLink>
         <NavLink to="/settings">설정</NavLink>
       </nav>
       {errorMessage !== '' && (
@@ -46,7 +48,8 @@ function AppLayout() {
         </p>
       )}
       <UndoBar onUndone={() => setDataVersion((version) => version + 1)} />
-      {/* 실행 취소한 뒤에는 key를 바꿔 화면 부분을 새로 그리고 데이터를 다시 읽습니다. */}
+      {/* 실행 취소한 뒤에는 key를 바꿔 지난 알림을 비우고, 화면 부분을 새로 그려 데이터를 다시 읽습니다. */}
+      <NoticeBar key={`notices-${dataVersion}`} />
       <Outlet key={dataVersion} />
     </main>
   )
