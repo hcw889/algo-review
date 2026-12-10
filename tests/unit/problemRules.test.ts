@@ -6,7 +6,11 @@ import {
   canMarkMastered,
   canRecordReview,
 } from '../../src/domain/problem/problemRules.ts'
+import FixedIntervalStrategy from '../../src/domain/review/schedule/FixedIntervalStrategy.ts'
+import ResultBasedStrategy from '../../src/domain/review/schedule/ResultBasedStrategy.ts'
 
+const fixed = new FixedIntervalStrategy()
+const resultBased = new ResultBasedStrategy()
 const reviewedAt = new Date(2026, 11, 9, 23, 50)
 
 function review(result: ReviewResult): Review {
@@ -32,7 +36,7 @@ function makeProblem(state: ProblemStateName, step: number, results: ReviewResul
 
 describe('applyReview', () => {
   it('미해결 문제를 풀면 해결이 되고 1일 뒤에 다시 본다', () => {
-    const changes = applyReview(makeProblem('unsolved', 0, []), review('self'), 'fixed')
+    const changes = applyReview(makeProblem('unsolved', 0, []), review('self'), fixed)
     expect(changes.state).toBe('solved')
     expect(changes.step).toBe(0)
     expect(changes.nextReviewAt).toEqual(new Date(2026, 11, 10))
@@ -40,13 +44,13 @@ describe('applyReview', () => {
   })
 
   it('미해결 문제에서 실패하면 미해결로 남고 1일 뒤에 다시 푼다', () => {
-    const changes = applyReview(makeProblem('unsolved', 0, []), review('fail'), 'result')
+    const changes = applyReview(makeProblem('unsolved', 0, []), review('fail'), resultBased)
     expect(changes.state).toBe('unsolved')
     expect(changes.nextReviewAt).toEqual(new Date(2026, 11, 10))
   })
 
   it('해결한 문제를 복습하면 결과와 상관없이 복습 중이 된다', () => {
-    const changes = applyReview(makeProblem('solved', 0, ['self']), review('fail'), 'fixed')
+    const changes = applyReview(makeProblem('solved', 0, ['self']), review('fail'), fixed)
     expect(changes.state).toBe('reviewing')
     expect(changes.step).toBe(1)
     expect(changes.nextReviewAt).toEqual(new Date(2026, 11, 12))
@@ -54,14 +58,14 @@ describe('applyReview', () => {
 
   it('복습 중인 문제는 복습 방식에 따라 간격 단계가 달라진다', () => {
     const problem = makeProblem('reviewing', 1, ['self', 'self'])
-    expect(applyReview(problem, review('hint'), 'result').step).toBe(1)
-    expect(applyReview(problem, review('hint'), 'fixed').step).toBe(2)
-    expect(applyReview(problem, review('fail'), 'result').state).toBe('reviewing')
+    expect(applyReview(problem, review('hint'), resultBased).step).toBe(1)
+    expect(applyReview(problem, review('hint'), fixed).step).toBe(2)
+    expect(applyReview(problem, review('fail'), resultBased).state).toBe('reviewing')
   })
 
   it('기존 기록 배열은 바꾸지 않고 새 배열에 기록을 더한다', () => {
     const problem = makeProblem('reviewing', 1, ['self', 'self'])
-    const changes = applyReview(problem, review('hint'), 'result')
+    const changes = applyReview(problem, review('hint'), resultBased)
     expect(problem.reviews).toHaveLength(2)
     expect(changes.reviews.map((item) => item.result)).toEqual(['self', 'self', 'hint'])
   })

@@ -1,37 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  INTERVAL_DAYS,
-  nextReviewDate,
-  nextStep,
-  overdueDays,
-  startOfTomorrow,
-} from '../../src/domain/review/schedule.ts'
-
-describe('nextStep', () => {
-  it('고정 간격은 결과와 상관없이 다음 단계로 간다', () => {
-    expect(nextStep('fixed', 0, 'self')).toBe(1)
-    expect(nextStep('fixed', 1, 'fail')).toBe(2)
-    expect(nextStep('fixed', 2, 'solution')).toBe(3)
-  })
-
-  it('고정 간격은 마지막 단계에서 멈춘다', () => {
-    expect(nextStep('fixed', 4, 'self')).toBe(4)
-  })
-
-  it('풀이 결과 기반은 혼자 해결하면 다음 단계로 가고 마지막 단계에서 멈춘다', () => {
-    expect(nextStep('result', 1, 'self')).toBe(2)
-    expect(nextStep('result', 4, 'self')).toBe(4)
-  })
-
-  it('풀이 결과 기반은 힌트를 봤으면 같은 단계에 머문다', () => {
-    expect(nextStep('result', 2, 'hint')).toBe(2)
-  })
-
-  it('풀이 결과 기반은 해설을 봤거나 실패하면 첫 단계로 돌아간다', () => {
-    expect(nextStep('result', 3, 'solution')).toBe(0)
-    expect(nextStep('result', 3, 'fail')).toBe(0)
-  })
-})
+import { INTERVAL_DAYS, nextReviewDate, overdueDays, startOfTomorrow } from '../../src/domain/review/schedule.ts'
 
 describe('nextReviewDate', () => {
   it('간격은 1, 3, 7, 14, 30일이다', () => {
