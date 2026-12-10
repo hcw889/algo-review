@@ -4,9 +4,11 @@ import {
   type Problem,
   type ProblemChanges,
   type ProblemInput,
+  type Review,
   type ReviewResult,
 } from '../domain/problem/problem.ts'
 import { normalizeNumber, parseTags } from '../domain/problem/problemInput.ts'
+import { countByState, countByTag, type StateCounts, type TagCount } from '../domain/problem/problemStats.ts'
 import {
   applyReview,
   canEditDetails,
@@ -20,12 +22,18 @@ import { createEditChain, createRegisterChain } from '../domain/problem/validati
 import { parseMinutes } from '../domain/review/reviewInput.ts'
 import { startOfTomorrow, type ScheduleType } from '../domain/review/schedule.ts'
 import { strategyFor } from '../domain/review/schedule/scheduleStrategies.ts'
+import { calculateStreak } from '../domain/review/streak.ts'
 import type { ProblemRepository, SettingsRepository } from '../domain/ports.ts'
 import type { RepositoryFactory } from '../data/RepositoryFactory.ts'
 import type CommandHistory from './commands/CommandHistory.ts'
 import DeleteProblemCommand from './commands/DeleteProblemCommand.ts'
 import EditProblemCommand from './commands/EditProblemCommand.ts'
 import RecordReviewCommand from './commands/RecordReviewCommand.ts'
+import type EventBus from './events/EventBus.ts'
+import MasteryNotifier from './events/MasteryNotifier.ts'
+import StreakNotifier from './events/StreakNotifier.ts'
+import type { ShowNotice, StudyObserver } from './events/StudyEvent.ts'
+import TodayProgressNotifier from './events/TodayProgressNotifier.ts'
 
 // 화면에서 입력한 그대로의 값입니다. 다듬고 검사하는 일은 StudyFacade가 합니다.
 export interface ProblemFormValues {
@@ -48,20 +56,29 @@ export type SaveResult = { saved: false; message: string } | { saved: true; prob
 // 되돌렸으면 되돌린 작업의 이름을, 되돌리지 못했으면 이유를 돌려줍니다.
 export type UndoResult = { undone: false; message: string } | { undone: true; label: string }
 
-// 화면이 부르는 하나뿐인 창구입니다. 입력 검사, 상태 규칙, 복습일 계산, 저장소, 작업 이력을 뒤에 숨깁니다.
+export interface StudyStats {
+  total: number
+  states: StateCounts
+  tags: TagCount[]
+  streak: number
+}
+
+// 화면이 부르는 하나뿐인 창구입니다. 입력 검사, 상태 규칙, 복습일 계산, 저장소, 작업 이력, 알림을 뒤에 숨깁니다.
 class StudyFacade {
   private readonly problems: ProblemRepository
   private readonly settings: SettingsRepository
   private readonly registerChecks: ValidationHandler
   private readonly editChecks: ValidationHandler
   private readonly history: CommandHistory
+  private readonly events: EventBus
 
-  constructor(factory: RepositoryFactory, uid: string, history: CommandHistory) {
+  constructor(factory: RepositoryFactory, uid: string, history: CommandHistory, events: EventBus) {
     this.problems = factory.createProblemRepository(uid)
     this.settings = factory.createSettingsRepository(uid)
     this.registerChecks = createRegisterChain(this.problems)
     this.editChecks = createEditChain()
     this.history = history
+    this.events = events
   }
 
   getTodayProblems(now: Date): Promise<Problem[]> {
@@ -136,9 +153,12 @@ class StudyFacade {
     }
     // 설정을 바꾼 직후에도 맞게 계산하도록 기록할 때마다 복습 방식을 읽어 그 방식의 객체를 넘깁니다.
     const schedule = strategyFor(await this.settings.getScheduleType())
-    const changes = applyReview(problem, { result, minutes, reviewedAt: new Date() }, schedule)
+    const review: Review = { result, minutes, reviewedAt: new Date() }
+    const changes = applyReview(problem, review, schedule)
     await this.history.run(new RecordReviewCommand(this.problems, problem, changes))
-    return { saved: true, problem: { ...problem, ...changes } }
+    const updated: Problem = { ...problem, ...changes }
+    await this.publishReviewRecorded(updated, review)
+    return { saved: true, problem: updated }
   }
 
   // 숙달 표시는 되돌리지 않으므로, 이 문제의 이전 작업도 되돌릴 수 없게 이력에서 뺍니다.
@@ -148,7 +168,36 @@ class StudyFacade {
     }
     await this.problems.markMastered(problem.key)
     this.history.forget(problem.key)
-    return { saved: true, problem: { ...problem, state: 'mastered', nextReviewAt: null } }
+    const mastered: Problem = { ...problem, state: 'mastered', nextReviewAt: null }
+    await this.publishProblemMastered(mastered)
+    return { saved: true, problem: mastered }
+  }
+
+  async getStats(now: Date): Promise<StudyStats> {
+    const problems = await this.problems.findAll()
+    return {
+      total: problems.length,
+      states: countByState(problems),
+      tags: countByTag(problems),
+      streak: calculateStreak(problems, now),
+    }
+  }
+
+  // 화면이 알림 문장을 받을 함수를 주면 알림 구독자들을 붙이고, 구독을 끊는 함수를 돌려줍니다.
+  watchNotices(show: ShowNotice): () => void {
+    const observers: StudyObserver[] = [
+      new StreakNotifier(show),
+      new TodayProgressNotifier(show),
+      new MasteryNotifier(show),
+    ]
+    for (const observer of observers) {
+      this.events.subscribe(observer)
+    }
+    return () => {
+      for (const observer of observers) {
+        this.events.unsubscribe(observer)
+      }
+    }
   }
 
   // 되돌릴 작업이 없으면 빈 문자열을 돌려줍니다.
@@ -176,6 +225,25 @@ class StudyFacade {
 
   saveScheduleType(scheduleType: ScheduleType): Promise<void> {
     return this.settings.saveScheduleType(scheduleType)
+  }
+
+  // 알림은 저장이 끝난 뒤의 일입니다. 목록을 읽지 못하거나 구독자에서 오류가 나도 저장은 성공으로 둡니다.
+  private async publishReviewRecorded(problem: Problem, review: Review): Promise<void> {
+    try {
+      const problems = await this.problems.findAll()
+      this.events.publish({ type: 'reviewRecorded', problem, review, problems })
+    } catch {
+      // 알림만 빠지고 저장 결과는 그대로 화면에 돌려줍니다.
+    }
+  }
+
+  private async publishProblemMastered(problem: Problem): Promise<void> {
+    try {
+      const problems = await this.problems.findAll()
+      this.events.publish({ type: 'problemMastered', problem, problems })
+    } catch {
+      // 알림만 빠지고 저장 결과는 그대로 화면에 돌려줍니다.
+    }
   }
 }
 
