@@ -72,6 +72,11 @@ class MemoryProblemRepository implements ProblemRepository {
     this.problems.delete(key)
   }
 
+  async restore(problem: Problem): Promise<void> {
+    const now = new Date()
+    this.problems.set(problem.key, { ...copyProblem(problem), createdAt: now, updatedAt: now })
+  }
+
   // Firestore의 updateDoc처럼 없는 문제를 고치려 하면 오류를 냅니다.
   private findExisting(key: string): Problem {
     const problem = this.problems.get(key)

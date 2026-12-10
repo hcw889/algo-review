@@ -396,3 +396,23 @@ button.small {
 .state-mastered {
   background-color: #dafbe1;
 }
+
+.undo-bar {
+  margin-bottom: 16px;
+}
+
+.undo-bar .success {
+  margin-bottom: 8px;
+}
+
+.undo-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  background-color: #f6f8fa;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+}

@@ -15,6 +15,8 @@ export interface ProblemRepository {
   saveReview(key: string, changes: ReviewChanges): Promise<void>
   markMastered(key: string): Promise<void>
   remove(key: string): Promise<void>
+  // 실행 취소로 지운 문제를 다시 만듭니다. 등록일은 다시 만든 시각이 됩니다.
+  restore(problem: Problem): Promise<void>
 }
 
 // 한 사용자의 설정을 다루는 저장소의 모양입니다.

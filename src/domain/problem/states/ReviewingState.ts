@@ -21,6 +21,10 @@ class ReviewingState implements ProblemState {
     )
   }
 
+  canUndoDelete(): boolean {
+    return true
+  }
+
   afterReview(result: ReviewResult, step: number, schedule: ReviewScheduleStrategy): ReviewTransition {
     return { state: 'reviewing', step: schedule.nextStep(step, result) }
   }

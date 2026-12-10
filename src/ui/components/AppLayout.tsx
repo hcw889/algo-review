@@ -4,10 +4,12 @@ import { signOut } from 'firebase/auth'
 import FirebaseClient from '../../data/firebase/FirebaseClient.ts'
 import { getErrorMessage } from '../../data/firebase/errorMessage.ts'
 import { useCurrentUser } from '../../app/authContext.ts'
+import UndoBar from './UndoBar.tsx'
 
 function AppLayout() {
   const user = useCurrentUser()
   const [errorMessage, setErrorMessage] = useState('')
+  const [dataVersion, setDataVersion] = useState(0)
 
   async function handleLogout() {
     try {
@@ -43,7 +45,9 @@ function AppLayout() {
           {errorMessage}
         </p>
       )}
-      <Outlet />
+      <UndoBar onUndone={() => setDataVersion((version) => version + 1)} />
+      {/* 실행 취소한 뒤에는 key를 바꿔 화면 부분을 새로 그리고 데이터를 다시 읽습니다. */}
+      <Outlet key={dataVersion} />
     </main>
   )
 }

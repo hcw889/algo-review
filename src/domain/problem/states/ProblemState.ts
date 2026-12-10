@@ -13,5 +13,7 @@ export interface ProblemState {
   // 메모 말고 제목과 태그도 고칠 수 있는지 정합니다.
   canEditDetails(): boolean
   canMarkMastered(reviews: Review[]): boolean
+  // 지운 뒤 실행 취소로 다시 만들 수 있는지 정합니다.
+  canUndoDelete(): boolean
   afterReview(result: ReviewResult, step: number, schedule: ReviewScheduleStrategy): ReviewTransition
 }

@@ -15,7 +15,13 @@ import {
   type DocumentData,
 } from 'firebase/firestore'
 import FirebaseClient from '../firebase/FirebaseClient.ts'
-import { makeProblemKey, type Problem, type ProblemChanges, type ProblemInput } from '../../domain/problem/problem.ts'
+import {
+  makeProblemKey,
+  type Problem,
+  type ProblemChanges,
+  type ProblemInput,
+  type Review,
+} from '../../domain/problem/problem.ts'
 import type { ReviewChanges } from '../../domain/problem/problemRules.ts'
 import type { ProblemRepository } from '../../domain/ports.ts'
 
@@ -83,13 +89,8 @@ class FirestoreProblemRepository implements ProblemRepository {
     await updateDoc(doc(this.problems, key), {
       state: changes.state,
       step: changes.step,
-      nextReviewAt: Timestamp.fromDate(changes.nextReviewAt),
-      // 배열 안에는 serverTimestamp()를 쓸 수 없어 기기 시각을 그대로 저장합니다.
-      reviews: changes.reviews.map((review) => ({
-        result: review.result,
-        minutes: review.minutes,
-        reviewedAt: Timestamp.fromDate(review.reviewedAt),
-      })),
+      nextReviewAt: toTimestamp(changes.nextReviewAt),
+      reviews: changes.reviews.map(toReviewData),
       updatedAt: serverTimestamp(),
     })
   }
@@ -106,6 +107,36 @@ class FirestoreProblemRepository implements ProblemRepository {
   // 복습 기록은 문서 안의 배열이라 문서와 함께 지워집니다.
   async remove(key: string): Promise<void> {
     await deleteDoc(doc(this.problems, key))
+  }
+
+  // Rules가 등록일을 요청 시각과 같게 요구하므로 등록일은 다시 만든 시각이 됩니다.
+  async restore(problem: Problem): Promise<void> {
+    await setDoc(doc(this.problems, problem.key), {
+      platform: problem.platform,
+      number: problem.number,
+      title: problem.title,
+      tags: problem.tags,
+      memo: problem.memo,
+      state: problem.state,
+      step: problem.step,
+      nextReviewAt: toTimestamp(problem.nextReviewAt),
+      reviews: problem.reviews.map(toReviewData),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  }
+}
+
+function toTimestamp(date: Date | null): Timestamp | null {
+  return date ? Timestamp.fromDate(date) : null
+}
+
+// 배열 안에는 serverTimestamp()를 쓸 수 없어 기기 시각을 그대로 저장합니다.
+function toReviewData(review: Review): DocumentData {
+  return {
+    result: review.result,
+    minutes: review.minutes,
+    reviewedAt: Timestamp.fromDate(review.reviewedAt),
   }
 }
 

@@ -72,3 +72,8 @@ export const STATE_LABELS = {
 export function makeProblemKey(platform: Platform, number: string): string {
   return `${platform}-${number}`
 }
+
+// 안내 문장에 쓰는 문제 이름입니다. 예: "백준 1000"
+export function problemLabel(problem: Problem): string {
+  return `${PLATFORM_LABELS[problem.platform]} ${problem.number}`
+}
