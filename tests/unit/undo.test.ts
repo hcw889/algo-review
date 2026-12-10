@@ -4,6 +4,7 @@ import { canUndoDelete } from '../../src/domain/problem/problemRules.ts'
 import MemoryRepositoryFactory from '../../src/data/memory/MemoryRepositoryFactory.ts'
 import type { Command } from '../../src/services/commands/Command.ts'
 import CommandHistory from '../../src/services/commands/CommandHistory.ts'
+import EventBus from '../../src/services/events/EventBus.ts'
 import StudyFacade, { type ProblemFormValues } from '../../src/services/StudyFacade.ts'
 
 // 실행과 되돌리기를 log에 남기는 테스트용 명령입니다.
@@ -79,7 +80,7 @@ const values: ProblemFormValues = { platform: 'boj', number: '1000', title: 'A+B
 let facade: StudyFacade
 
 beforeEach(() => {
-  facade = new StudyFacade(new MemoryRepositoryFactory(), 'userA', new CommandHistory())
+  facade = new StudyFacade(new MemoryRepositoryFactory(), 'userA', new CommandHistory(), new EventBus())
 })
 
 async function getSaved(key: string): Promise<Problem> {

@@ -15,7 +15,7 @@
 | State | `src/domain/problem/states/` | 적용 | #25 |
 | Strategy | `src/domain/review/schedule/` | 적용 | #27 |
 | Command | `src/services/commands/` | 적용 | #29 |
-| Observer | `src/services/` | 예정 | |
+| Observer | `src/services/events/` | 적용 | #31 |
 
 ## Singleton: Firebase 연결을 하나만 만들기
 
@@ -309,6 +309,8 @@ classDiagram
 Chain of Responsibility를 적용한 뒤(PR #23)에는 Facade가 `validateProblemInput` 대신 검사 사슬을 부릅니다. 생성자에서 등록용과 수정용 사슬을 만들어 첫 단계를 가지고 있습니다.
 
 Command를 적용한 뒤(PR #29)에는 Facade가 기록, 수정, 삭제를 명령 객체로 만들어 작업 이력(`CommandHistory`)에 넘기고, 실행 취소 메서드(`undoLast`, `lastActionLabel`)를 더해 화면에 줍니다.
+
+Observer를 적용한 뒤(PR #31)에는 Facade가 기록과 숙달 뒤에 이벤트를 알리고(`EventBus`), 알림 구독(`watchNotices`)과 통계(`getStats`)를 화면에 줍니다.
 
 ### 핵심 코드
 
@@ -1155,3 +1157,158 @@ async deleteProblem(problem: Problem): Promise<void> {
   - 삭제를 되돌리면 등록일이 되돌린 시각으로 바뀝니다(Rules의 `createdAt == request.time`).
   - 되돌린 작업을 다시 실행하는 기능(redo)은 없습니다.
   - 이력의 변화를 받는 함수는 하나만 둘 수 있어, 지금은 실행 취소 줄만 이력을 지켜봅니다.
+
+## Observer: 기록과 숙달 뒤에 여러 기능이 각자 반응하기
+
+### 해결하려던 문제
+
+- 적용 전(main `5e5d172`)에는 복습을 기록한 뒤에 하는 일이 저장과 화면의 저장 안내뿐이었고, 연속 학습일과 통계가 없었습니다.
+- 기록이나 숙달 뒤에 할 일은 여러 가지입니다. 연속 학습일 알림, 오늘 남은 복습 수 알림, 숙달 가능 안내가 그 예입니다. 이것을 `StudyFacade.recordReview` 안에 차례로 넣으면 문제가 생깁니다.
+  - 알림을 하나 더하거나 뺄 때마다 기록 메서드를 고쳐야 합니다.
+  - 저장과 화면 안내가 한 메서드에 섞입니다.
+  - 알림 하나가 실패하면 저장까지 실패한 것처럼 보일 수 있습니다.
+
+### 선택 이유와 다른 방법과의 차이
+
+- Observer는 한 객체(Subject)에서 생긴 일을 여러 객체(Observer)가 구독해, 일이 생기면 구독자 모두가 알림을 받는 패턴입니다. 알리는 쪽은 구독자가 누구인지 모릅니다.
+  - `StudyFacade`는 기록과 숙달이 끝나면 `EventBus`에 이벤트(`reviewRecorded`, `problemMastered`)를 넘기기만 합니다.
+  - 구독자 3개(연속 학습일, 오늘 남은 복습, 숙달)가 같은 이벤트를 받아 자기 일만 합니다. 알림을 하나 더하려면 구독자 클래스를 하나 만들어 구독시키면 되고, 기록 메서드는 고치지 않습니다.
+- 다른 방법과의 차이
+  - Facade 메서드 안에서 알림 함수를 직접 부르기: 알림이 적을 때는 단순하지만, 알림을 더하거나 뺄 때마다 Facade를 고쳐야 합니다.
+  - 실행 취소에서 쓴 `CommandHistory.setListener`: 화면 하나에 알리는 함수 하나뿐입니다. 구독자가 여럿이고 붙였다 뗐다 해야 하는 학습 이벤트에는 맞지 않아 `EventBus`를 따로 두었습니다.
+  - Mediator: 여러 객체가 서로 주고받는 것을 가운데서 중재합니다. 여기서는 기록에서 구독자 쪽으로 한 방향으로만 알리므로 Observer가 맞습니다.
+
+### 구조
+
+```mermaid
+classDiagram
+  class StudyObserver {
+    <<interface>>
+    +update(event)
+  }
+  class EventBus {
+    -observers
+    +subscribe(observer)
+    +unsubscribe(observer)
+    +publish(event)
+  }
+  class StreakNotifier {
+    +update(event)
+  }
+  class TodayProgressNotifier {
+    +update(event)
+  }
+  class MasteryNotifier {
+    +update(event)
+  }
+  StudyObserver <|.. StreakNotifier
+  StudyObserver <|.. TodayProgressNotifier
+  StudyObserver <|.. MasteryNotifier
+  EventBus o-- StudyObserver : 구독자
+  StudyFacade --> EventBus : publish
+  StudyFacade ..> StreakNotifier : watchNotices에서 만듦
+  StudyFacade ..> TodayProgressNotifier : watchNotices에서 만듦
+  StudyFacade ..> MasteryNotifier : watchNotices에서 만듦
+  NoticeBar ..> StudyFacade : watchNotices(show)
+```
+
+### 참여 요소와 역할
+
+| 요소 | 패턴에서의 역할 | 위치 |
+|---|---|---|
+| `EventBus` | Subject. 구독자를 모아 두고 `publish`로 구독한 순서대로 모두에게 알림 | `src/services/events/EventBus.ts` |
+| `StudyObserver` | Observer. `update(event)`의 모양 | `src/services/events/StudyEvent.ts` |
+| `StudyEvent` | 알리는 내용. 기록 또는 숙달 이벤트와, 일이 끝난 뒤의 전체 문제 목록 | `src/services/events/StudyEvent.ts` |
+| `StreakNotifier` | ConcreteObserver. 그날 첫 기록이면 연속 학습일을 알림 | `src/services/events/` |
+| `TodayProgressNotifier` | ConcreteObserver. 오늘 남은 복습 수를 알리고, 다 마치면 끝났다고 알림 | `src/services/events/` |
+| `MasteryNotifier` | ConcreteObserver. 숙달로 표시할 수 있게 되면 알리고, 숙달하면 숙달한 문제 수를 알림 | `src/services/events/` |
+| `StudyFacade` | 이벤트를 만들어 알리는 쪽. `watchNotices`로 구독자를 붙이고, 떼는 함수를 돌려줌. 알림에서 난 오류가 저장 결과에 영향을 주지 않게 감쌈 | `src/services/StudyFacade.ts` |
+| `createStudyFacade` | 사용자마다 `EventBus`를 하나 두어 화면마다 새로 만드는 Facade가 함께 씀 | `src/app/studyFacade.ts` |
+| `NoticeBar` | 구독자가 보낸 알림 문장을 화면 위쪽에 보여 줌(최근 3개, 같은 문장은 하나) | `src/ui/components/NoticeBar.tsx` |
+| `calculateStreak`, `countByState`, `countByTag`, `countDueToday` | 구독자와 통계 화면(`/stats`)이 함께 쓰는 계산 함수 | `src/domain/review/streak.ts`, `src/domain/problem/problemStats.ts` |
+
+### 핵심 코드
+
+`src/services/events/EventBus.ts`
+
+```ts
+publish(event: StudyEvent): void {
+  for (const observer of this.observers) {
+    observer.update(event)
+  }
+}
+```
+
+`src/services/events/StreakNotifier.ts`
+
+```ts
+update(event: StudyEvent): void {
+  if (event.type !== 'reviewRecorded') {
+    return
+  }
+  const reviewedAt = event.review.reviewedAt
+  if (reviewCountOn(event.problems, reviewedAt) !== 1) {
+    return
+  }
+  const streak = calculateStreak(event.problems, reviewedAt)
+  this.show(`오늘 첫 복습을 기록했습니다. 연속 학습 ${streak}일째입니다.`)
+}
+```
+
+`src/services/StudyFacade.ts`
+
+```ts
+await this.history.run(new RecordReviewCommand(this.problems, problem, changes))
+const updated: Problem = { ...problem, ...changes }
+await this.publishReviewRecorded(updated, review)
+return { saved: true, problem: updated }
+```
+
+```ts
+private async publishReviewRecorded(problem: Problem, review: Review): Promise<void> {
+  try {
+    const problems = await this.problems.findAll()
+    this.events.publish({ type: 'reviewRecorded', problem, review, problems })
+  } catch {
+    // 알림만 빠지고 저장 결과는 그대로 화면에 돌려줍니다.
+  }
+}
+```
+
+### 적용 전후
+
+| 항목 | 적용 전 (main `5e5d172`) | 적용 후 (PR #31) |
+|---|---|---|
+| 기록 뒤에 하는 일 | 저장 | 저장한 뒤 이벤트를 알리고, 구독자 3개가 각자 알림을 만듦 |
+| 알림을 하나 더할 때 | 해당 없음 | 구독자 클래스를 하나 만들어 `watchNotices`에 더함. `recordReview`는 그대로 |
+| 알림에서 오류가 날 때 | 해당 없음 | 알림만 빠지고 저장은 성공으로 돌려줌 |
+| 연속 학습일, 통계 | 없음 | 통계 화면(`/stats`)과 계산 함수 |
+
+### 검증
+
+- 새 테스트 17개
+  - `tests/unit/streak.test.ts`(6개): 기록이 없으면 0일, 오늘부터 이어진 날만 셈, 오늘 기록이 없으면 어제부터 셈, 하루 여러 번과 여러 문제의 기록 합치기, 달이 바뀔 때, 그날 기록 수
+  - `tests/unit/problemStats.test.ts`(3개): 상태별 개수, 태그별 개수와 정렬(많은 순, 같으면 가나다순), 오늘 남은 복습 수
+  - `tests/unit/events.test.ts`(8개)
+    - `EventBus`: 구독한 순서대로 알리고, 구독을 끊으면 알리지 않음
+    - 구독자 3개: 첫 기록에만 연속 학습일, 남은 수와 완료, 숙달 가능과 숙달한 문제 수
+    - Facade: 기록하면 구독자들이 각자 알리고 구독을 끊으면 멈춤, 숙달 흐름의 알림 순서, 알림에서 오류가 나도 기록은 저장됨, 통계 값
+- 모두 90개가 통과했습니다. 기존 테스트는 Facade 생성자에 `EventBus`를 넘기도록 세 줄만 바꿨습니다. 타입 검사, 린트, 빌드도 통과했습니다.
+- 화면(2026-12-10, 내장 브라우저, Firestore 저장소)
+  - 통계: 전체 4개, 미해결 2, 복습 중 1, 숙달 1, #구현 2, #해시 1이 문제 목록과 같았습니다. 연속 학습 2일은 기록 날짜(12/9, 12/10)와 맞았습니다.
+  - 테스트 문제 백준 1001을 첫 기록하자 "오늘 복습할 문제가 1개 남았습니다."가 나왔습니다. 남은 1개는 기한이 12/8인 문제입니다.
+  - 두 번째 기록에서는 오늘의 복습 구독자와 숙달 구독자가 각자 알림을 보냈습니다. 숙달로 바꾸자 "숙달한 문제가 2개가 되었습니다."가 나왔습니다.
+  - 같은 문장이 두 줄로 쌓여 보여서, 확인 중에 같은 문장은 하나만 두도록 고쳤습니다.
+  - 실행 취소하자 지난 알림이 비워졌습니다. 통계는 테스트 문제를 더하고 지울 때마다 맞게 바뀌었습니다.
+  - "오늘 첫 복습" 알림은 그날 이미 기록이 있어 화면에서는 보지 못했고, 단위 테스트로 확인했습니다.
+
+### 장점과 한계
+
+- 장점
+  - 알리는 쪽(Facade)은 구독자를 모릅니다. 알림을 더하거나 빼도 `recordReview`를 고치지 않습니다.
+  - 구독자마다 따로 테스트할 수 있고, 알림에서 오류가 나도 저장 결과는 그대로입니다.
+- 한계
+  - 이벤트를 알릴 때마다 전체 문제 목록을 한 번 더 읽습니다(Firestore 읽기 1회 추가).
+  - 구독자는 차례로 바로 실행됩니다. 오래 걸리는 구독자가 생기면 기록도 늦게 끝납니다. 지금 구독자는 계산만 합니다.
+  - 연속 학습일은 기록 날짜로 계산합니다. 그래서 기록을 되돌리거나 문제를 지우면 그날 학습한 것도 함께 사라집니다.
+  - 실행 취소는 이벤트를 알리지 않습니다. 되돌린 뒤에는 알림 줄을 비우는 것으로만 화면을 맞춥니다.
