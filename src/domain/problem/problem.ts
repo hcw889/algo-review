@@ -1,5 +1,5 @@
 export type Platform = 'boj' | 'programmers' | 'codeforces'
-export type ProblemState = 'unsolved' | 'solved' | 'reviewing' | 'mastered'
+export type ProblemStateName = 'unsolved' | 'solved' | 'reviewing' | 'mastered'
 export type ReviewResult = 'self' | 'hint' | 'solution' | 'fail'
 
 export interface Review {
@@ -15,7 +15,7 @@ export interface Problem {
   title: string
   tags: string[]
   memo: string
-  state: ProblemState
+  state: ProblemStateName
   step: number
   nextReviewAt: Date | null
   reviews: Review[]

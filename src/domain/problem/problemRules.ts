@@ -1,52 +1,34 @@
-import { nextReviewDate, nextStep, type ScheduleType } from '../review/schedule.ts'
-import type { Problem, ProblemState, Review } from './problem.ts'
+import { nextReviewDate, type ScheduleType } from '../review/schedule.ts'
+import type { Problem, ProblemStateName, Review } from './problem.ts'
+import { stateOf } from './states/problemStates.ts'
 
 export interface ReviewChanges {
-  state: ProblemState
+  state: ProblemStateName
   step: number
   nextReviewAt: Date
   reviews: Review[]
 }
 
+// 상태마다 다른 규칙은 문제의 지금 상태 객체에 맡깁니다.
 export function canRecordReview(problem: Problem): boolean {
-  return problem.state !== 'mastered'
+  return stateOf(problem).canRecordReview()
 }
 
-// 숙달된 문제는 메모만 고칠 수 있습니다.
 export function canEditDetails(problem: Problem): boolean {
-  return problem.state !== 'mastered'
+  return stateOf(problem).canEditDetails()
 }
 
-// 복습 중이고 최근 두 기록이 모두 혼자 해결일 때만 숙달로 표시할 수 있습니다.
 export function canMarkMastered(problem: Problem): boolean {
-  const reviews = problem.reviews
-  return (
-    problem.state === 'reviewing' &&
-    reviews.length >= 2 &&
-    reviews[reviews.length - 1].result === 'self' &&
-    reviews[reviews.length - 2].result === 'self'
-  )
+  return stateOf(problem).canMarkMastered(problem.reviews)
 }
 
-// 상태는 미해결 → 해결 → 복습 중 순서로만 바뀌고, 첫 풀이는 결과와 상관없이 1일 뒤에 다시 봅니다.
+// 다음 상태와 간격 단계는 지금 상태가 정하고, 다음 복습일과 기록 목록은 어느 상태에서나 같은 방식으로 만듭니다.
 export function applyReview(problem: Problem, review: Review, scheduleType: ScheduleType): ReviewChanges {
-  let state = problem.state
-  let step = 0
-  if (problem.state === 'unsolved') {
-    if (review.result !== 'fail') {
-      state = 'solved'
-    }
-  } else {
-    if (problem.state === 'solved') {
-      state = 'reviewing'
-    }
-    step = nextStep(scheduleType, problem.step, review.result)
-  }
-
+  const next = stateOf(problem).afterReview(review.result, problem.step, scheduleType)
   return {
-    state,
-    step,
-    nextReviewAt: nextReviewDate(review.reviewedAt, step),
+    state: next.state,
+    step: next.step,
+    nextReviewAt: nextReviewDate(review.reviewedAt, next.step),
     reviews: [...problem.reviews, review],
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Problem, ProblemState, Review, ReviewResult } from '../../src/domain/problem/problem.ts'
+import type { Problem, ProblemStateName, Review, ReviewResult } from '../../src/domain/problem/problem.ts'
 import {
   applyReview,
   canEditDetails,
@@ -13,7 +13,7 @@ function review(result: ReviewResult): Review {
   return { result, minutes: 10, reviewedAt }
 }
 
-function makeProblem(state: ProblemState, step: number, results: ReviewResult[]): Problem {
+function makeProblem(state: ProblemStateName, step: number, results: ReviewResult[]): Problem {
   return {
     key: 'boj-1000',
     platform: 'boj',
@@ -92,7 +92,7 @@ describe('숙달 잠금', () => {
   })
 
   it('숙달되지 않은 문제는 기록과 수정을 할 수 있다', () => {
-    const states: ProblemState[] = ['unsolved', 'solved', 'reviewing']
+    const states: ProblemStateName[] = ['unsolved', 'solved', 'reviewing']
     for (const state of states) {
       expect(canRecordReview(makeProblem(state, 0, []))).toBe(true)
       expect(canEditDetails(makeProblem(state, 0, []))).toBe(true)
