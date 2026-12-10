@@ -13,7 +13,7 @@
 | Facade | `src/services/StudyFacade.ts` | 적용 | #21 |
 | Chain of Responsibility | `src/domain/problem/validation/` | 적용 | #23 |
 | State | `src/domain/problem/states/` | 적용 | #25 |
-| Strategy | `src/domain/review/` | 예정 | |
+| Strategy | `src/domain/review/schedule/` | 적용 | #27 |
 | Command | `src/services/` | 예정 | |
 | Observer | `src/services/` | 예정 | |
 
@@ -665,6 +665,8 @@ classDiagram
 | `Problem`, `problemRules.ts` | Context. `Problem`은 지금 상태의 이름을 저장하고, `problemRules.ts`의 함수가 상태 객체를 찾아 일을 맡김. 화면과 Facade는 이 함수만 부름 | `src/domain/problem/problem.ts`, `src/domain/problem/problemRules.ts` |
 | `stateOf` | 저장된 상태 이름으로 상태 객체를 찾음 | `src/domain/problem/states/problemStates.ts` |
 
+Strategy를 적용한 뒤(PR #27)에는 `afterReview`와 `applyReview`가 방식 이름(`scheduleType`) 대신 방식 객체(`ReviewScheduleStrategy`)를 받고, `nextStep(scheduleType, ...)` 대신 그 객체의 `nextStep`을 부릅니다.
+
 ### 핵심 코드
 
 `src/domain/problem/states/ReviewingState.ts`
@@ -791,3 +793,164 @@ export function applyReview(problem: Problem, review: Review, scheduleType: Sche
   - 복습 중 → 숙달 전이는 상태 객체가 허용 여부만 정하고, 실제로 바꾸는 일은 Facade와 저장소의 `markMastered`가 합니다.
   - 화면의 표시 두 곳(상세 화면의 "풀이/복습 결과 기록" 제목, 숙달 안내를 복습 중에만 보여 주기)은 아직 상태 이름을 직접 비교합니다.
   - 간격 단계 계산은 아직 `nextStep`의 if문입니다. 다음 패턴인 Strategy로 옮깁니다.
+
+## Strategy: 복습 간격 계산 방식을 바꿔 끼우기
+
+### 해결하려던 문제
+
+- 적용 전(main `c42fe2f`)에는 `src/domain/review/schedule.ts`의 `nextStep(scheduleType, step, result)` 한 함수가 두 방식을 모두 계산했습니다. 첫 if문에서 방식 이름이 `'fixed'`인지 보고, 아니면 결과(`self`, `hint`, 그 밖)에 따라 다시 나눴습니다.
+- 방식 이름(문자열)이 `StudyFacade` → `applyReview` → 상태 클래스 → `nextStep`까지 그대로 전달되었습니다. 실제로 방식을 구분하는 곳은 `nextStep` 안의 if문이었습니다.
+- 두 방식의 규칙이 한 함수에 섞여 있어 한 방식만 따로 읽거나 테스트하기 어려웠습니다. 방식을 하나 더하려면 이 if문을 고쳐야 했습니다.
+
+### 선택 이유와 다른 방법과의 차이
+
+- Strategy는 같은 일을 하는 여러 알고리즘을 같은 인터페이스의 클래스로 나누고, 사용하는 쪽은 인터페이스만 보고 부르게 하는 패턴입니다. 어떤 알고리즘을 쓸지는 바깥에서 골라 넘깁니다.
+  - 여기서 알고리즘은 "다음 간격 단계 정하기"이고, 고정 간격과 풀이 결과 기반이 클래스 하나씩입니다.
+  - `StudyFacade`가 설정에 저장된 방식 이름으로 객체를 고르고(`strategyFor`), 상태 클래스는 받은 객체의 `nextStep`만 부릅니다. 상태 클래스는 지금 어떤 방식인지 모릅니다.
+- 다른 방법과의 차이
+  - if문(적용 전): 방식이 두 개라 짧지만, 방식 이름을 비교하는 코드가 계산 안에 있어 방식을 더하면 계산 함수를 고쳐야 합니다.
+  - 함수 두 개를 표에 넣고 이름으로 고르기(`{ fixed: fn, result: fn }`): 지금 크기에서는 이 방법도 같은 효과를 냅니다. 클래스와 인터페이스로 만들면 두 방식이 같은 모양을 따르는지 `implements`로 컴파일할 때 확인되고, 다른 패턴들과 같은 구조로 역할을 설명할 수 있어 클래스를 골랐습니다.
+  - State: State 기록에 적은 대로, 복습 방식은 사용자가 설정에서 고르고 기록해도 바뀌지 않습니다. 문제 상태는 기록할 때마다 상태 객체가 스스로 다음 상태를 정합니다. 두 패턴은 함께 쓰입니다. 상태 객체(`SolvedState`, `ReviewingState`)가 다음 간격을 정할 때 방식 객체에 묻습니다.
+
+### 구조
+
+```mermaid
+classDiagram
+  class ReviewScheduleStrategy {
+    <<interface>>
+    +nextStep(step, result) number
+  }
+  class FixedIntervalStrategy {
+    +nextStep(step) number
+  }
+  class ResultBasedStrategy {
+    +nextStep(step, result) number
+  }
+  class scheduleStrategies {
+    <<module>>
+    -STRATEGIES
+    +strategyFor(scheduleType) ReviewScheduleStrategy
+  }
+  class problemRules {
+    <<module>>
+    +applyReview(problem, review, schedule)
+  }
+  ReviewScheduleStrategy <|.. FixedIntervalStrategy
+  ReviewScheduleStrategy <|.. ResultBasedStrategy
+  scheduleStrategies --> ReviewScheduleStrategy : 방식마다 하나
+  StudyFacade ..> scheduleStrategies : 설정값으로 고름
+  StudyFacade ..> problemRules : 방식 객체를 넘김
+  problemRules ..> SolvedState : afterReview
+  problemRules ..> ReviewingState : afterReview
+  SolvedState ..> ReviewScheduleStrategy : nextStep
+  ReviewingState ..> ReviewScheduleStrategy : nextStep
+```
+
+### 참여 요소와 역할
+
+| 요소 | 패턴에서의 역할 | 위치 |
+|---|---|---|
+| `ReviewScheduleStrategy` | Strategy. 다음 간격 단계를 정하는 `nextStep(step, result)`의 모양 | `src/domain/review/schedule/ReviewScheduleStrategy.ts` |
+| `FixedIntervalStrategy` | ConcreteStrategy. 결과와 상관없이 다음 단계(마지막 단계에서 멈춤) | `src/domain/review/schedule/` |
+| `ResultBasedStrategy` | ConcreteStrategy. 혼자 해결이면 다음 단계, 힌트면 그대로, 해설이나 실패면 첫 단계 | `src/domain/review/schedule/` |
+| `SolvedState`, `ReviewingState`(`applyReview`가 방식 객체를 전달) | Context. 받은 방식 객체의 `nextStep`으로 다음 간격 단계를 정함 | `src/domain/problem/states/`, `src/domain/problem/problemRules.ts` |
+| `StudyFacade` | Client. 기록할 때마다 설정을 읽어 방식 객체를 고르고 넘김 | `src/services/StudyFacade.ts` |
+| `strategyFor` | 설정에 저장된 방식 이름(`fixed`, `result`)으로 방식 객체를 고름. 방식마다 객체 하나를 함께 씀 | `src/domain/review/schedule/scheduleStrategies.ts` |
+
+### 핵심 코드
+
+`src/domain/review/schedule/ResultBasedStrategy.ts`
+
+```ts
+class ResultBasedStrategy implements ReviewScheduleStrategy {
+  nextStep(step: number, result: ReviewResult): number {
+    if (result === 'self') {
+      return Math.min(step + 1, LAST_STEP)
+    }
+    if (result === 'hint') {
+      return step
+    }
+    return 0
+  }
+}
+```
+
+`src/domain/review/schedule/scheduleStrategies.ts`
+
+```ts
+const STRATEGIES = {
+  fixed: new FixedIntervalStrategy(),
+  result: new ResultBasedStrategy(),
+}
+
+export function strategyFor(scheduleType: ScheduleType): ReviewScheduleStrategy {
+  return STRATEGIES[scheduleType]
+}
+```
+
+`src/services/StudyFacade.ts`의 복습 기록(Client)과 `src/domain/problem/states/ReviewingState.ts`(Context)
+
+```ts
+const schedule = strategyFor(await this.settings.getScheduleType())
+const changes = applyReview(problem, { result, minutes, reviewedAt: new Date() }, schedule)
+```
+
+```ts
+afterReview(result: ReviewResult, step: number, schedule: ReviewScheduleStrategy): ReviewTransition {
+  return { state: 'reviewing', step: schedule.nextStep(step, result) }
+}
+```
+
+### 적용 전후
+
+적용 전 `src/domain/review/schedule.ts`의 `nextStep`
+
+```ts
+export function nextStep(scheduleType: ScheduleType, step: number, result: ReviewResult): number {
+  const lastStep = INTERVAL_DAYS.length - 1
+  if (scheduleType === 'fixed') {
+    return Math.min(step + 1, lastStep)
+  }
+  if (result === 'self') {
+    return Math.min(step + 1, lastStep)
+  }
+  if (result === 'hint') {
+    return step
+  }
+  return 0
+}
+```
+
+| 항목 | 적용 전 (main `c42fe2f`) | 적용 후 (PR #27) |
+|---|---|---|
+| 두 방식의 계산 | `nextStep` 한 함수의 if문 | 방식 클래스 2개 |
+| 상태 클래스와 `applyReview`가 받는 것 | 방식 이름(`'fixed'`, `'result'`) | 방식 객체(`ReviewScheduleStrategy`) |
+| 방식을 고르는 곳 | `nextStep` 안의 if문 | `StudyFacade`가 `strategyFor`로 고름 |
+| 방식을 하나 더할 때 | `nextStep`의 if문, 방식 이름 타입, 설정 화면 문구를 고침 | 방식 클래스 하나를 만들고 `STRATEGIES`, 방식 이름 타입, 설정 화면 문구에 더함. 상태 클래스와 `applyReview`는 그대로 |
+
+### 검증
+
+- `tests/unit/reviewSchedule.test.ts`(8개)
+  - 적용 전 `schedule.test.ts`의 `nextStep` 테스트 5개를 같은 입력, 같은 기대값으로 방식 클래스에 옮겼고 모두 통과했습니다. 적용 전후의 계산이 같다는 근거입니다.
+  - `strategyFor`가 방식 이름에 맞는 객체를 주고, 같은 방식은 같은 객체를 함께 씁니다.
+  - 같은 문제에 같은 결과("해설을 봄")를 기록해도 넘긴 방식에 따라 다음 복습일이 다릅니다(고정 간격 2027-01-09, 풀이 결과 기반 2026-12-11).
+  - 테스트에서 만든 새 방식 객체(`{ nextStep: () => 2 }`)를 넘기면, 상태 클래스와 `applyReview`를 고치지 않아도 그 방식으로 계산됩니다.
+- `problemRules.test.ts`, `problemStates.test.ts`, `repositories.test.ts`는 방식 이름 대신 방식 객체를 넘기도록 인자만 바꿨고 기대값은 그대로입니다.
+- `StudyFacade.test.ts`의 "기록할 때마다 저장된 복습 방식을 읽어 다음 간격을 정한다"는 바꾸지 않았고 통과했습니다. 설정을 바꾸면 Facade가 다른 방식 객체를 고른다는 확인입니다.
+- 모두 64개가 통과했습니다. 타입 검사, 린트, 빌드도 통과했습니다.
+- 화면(2026-12-10, 내장 브라우저, Firestore 저장소, 테스트 문제 백준 1001)
+  - 혼자 해결을 두 번 기록해 복습 중(다음 복습 12/13)으로 만들었습니다.
+  - 설정을 고정 간격으로 저장하고 "해설을 봄"을 기록하니 다음 단계로 가서 다음 복습이 12/17이 되었습니다.
+  - 설정을 풀이 결과 기반으로 저장하고 같은 "해설을 봄"을 기록하니 첫 단계로 돌아가 다음 복습이 12/11이 되었습니다.
+  - 테스트 문제는 지웠고, 설정은 원래 값(풀이 결과 기반)으로 두었습니다. 확인하는 동안 새 콘솔 오류는 없었습니다.
+
+### 장점과 한계
+
+- 장점
+  - 두 방식의 규칙이 클래스 하나씩에 나뉘어, 한 방식만 읽고 테스트할 수 있습니다.
+  - 상태 클래스와 `applyReview`는 방식 이름을 모르고 인터페이스만 봅니다. 새 방식을 더해도 이 코드는 고치지 않습니다(테스트의 새 방식 객체로 확인).
+  - 설정에서 방식을 바꾸면 다음 기록부터 다른 방식 객체가 끼워집니다.
+- 한계
+  - 방식이 두 개이고 계산이 짧아서, if문보다 클래스와 파일이 많습니다.
+  - 방식 이름 타입(`ScheduleType`)과 설정 화면의 이름, 설명(`SCHEDULE_TYPE_LABELS`, `SCHEDULE_TYPE_DESCRIPTIONS`)은 방식 클래스 밖에 있습니다. 방식을 더하면 이곳도 함께 고쳐야 합니다.
+  - 두 방식은 같은 간격 표(1, 3, 7, 14, 30일)를 씁니다. 방식마다 다른 간격 표가 필요해지면 날짜 계산(`nextReviewDate`)도 방식 객체로 옮겨야 합니다.
