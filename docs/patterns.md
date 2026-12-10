@@ -16,6 +16,7 @@
 | Strategy | `src/domain/review/schedule/` | 적용 | #27 |
 | Command | `src/services/commands/` | 적용 | #29 |
 | Observer | `src/services/events/` | 적용 | #31 |
+| Decorator | `src/data/decorators/` | 적용(계획표의 여유분) | #35 |
 
 ## Singleton: Firebase 연결을 하나만 만들기
 
@@ -177,6 +178,8 @@ classDiagram
 | 화면(페이지, 컴포넌트, 훅) | 클라이언트. 인터페이스만 보고 저장소를 얻어 씀 | `src/ui/` |
 
 Facade를 적용한 뒤(PR #21)에는 화면 대신 `StudyFacade`가 팩토리로 저장소 묶음을 얻고, 화면은 `createStudyFacade(uid)`로 얻은 Facade만 부릅니다.
+
+Decorator를 적용한 뒤(PR #35)에는 `FirestoreRepositoryFactory`가 Firestore 저장소를 연결 확인 Decorator로 감싸서 돌려줍니다. 팩토리를 쓰는 쪽은 그대로입니다.
 
 ### 핵심 코드
 
@@ -1312,3 +1315,133 @@ private async publishReviewRecorded(problem: Problem, review: Review): Promise<v
   - 구독자는 차례로 바로 실행됩니다. 오래 걸리는 구독자가 생기면 기록도 늦게 끝납니다. 지금 구독자는 계산만 합니다.
   - 연속 학습일은 기록 날짜로 계산합니다. 그래서 기록을 되돌리거나 문제를 지우면 그날 학습한 것도 함께 사라집니다.
   - 실행 취소는 이벤트를 알리지 않습니다. 되돌린 뒤에는 알림 줄을 비우는 것으로만 화면을 맞춥니다.
+
+## Decorator: 연결이 끊겼을 때 저장을 바로 실패로 알리기
+
+계획표에서 여유분으로 두었던 패턴입니다. 예외 처리를 마무리하면서 문제가 생겨 적용했습니다.
+
+### 해결하려던 문제
+
+- 적용 전(main `73e33d1`)에는 인터넷 연결이 끊긴 상태에서 저장하면 문제가 두 가지 있었습니다. Firestore SDK(firebase 12.19.0)의 설명에 적힌 동작입니다.
+  - 쓰기 요청이 서버의 답을 받을 때까지 끝나지 않습니다(`will not resolve for a potentially-long time`). 그동안 화면은 "저장하는 중..."에 멈추고 아무 안내도 없었습니다.
+  - 그 값은 먼저 기기의 캐시에 들어가, 기본 읽기(`getDoc`, `getDocs`)가 저장된 것처럼 돌려줄 수 있습니다(latency compensation). 기본 읽기는 연결이 끊기면 캐시나 빈 결과를 돌려줄 수도 있습니다. 실패한 작업이나 빈 목록이 사실처럼 보일 수 있다는 뜻입니다.
+- 저장소 메서드마다 연결 확인을 넣으면 Firestore용 저장소 두 개의 쓰기 메서드 여덟 곳에 같은 코드가 들어가고, 저장 코드와 연결 정책이 섞입니다.
+
+### 선택 이유와 다른 방법과의 차이
+
+- Decorator는 객체를 같은 인터페이스의 다른 객체로 감싸, 원래 객체를 고치지 않고 기능을 덧붙이는 패턴입니다.
+  - `OnlineOnlyProblemRepository`와 `OnlineOnlySettingsRepository`는 저장소 인터페이스를 그대로 따르면서 감싼 저장소를 가집니다.
+  - 쓰기 메서드는 연결을 확인한 뒤 감싼 저장소에 넘기고, 끊겨 있으면 보내지 않고 바로 실패시킵니다. 읽기 메서드는 그대로 넘깁니다.
+  - Facade와 명령 객체는 감싸졌는지 모릅니다. 팩토리만 감싼 저장소를 돌려주도록 바뀌었습니다.
+- 다른 방법과의 차이
+  - Firestore 저장소 안에 직접 넣기: 파일 수는 적지만 저장 코드와 연결 정책이 섞이고, 메모리 저장소로 같은 정책을 테스트하기 어렵습니다. Decorator는 메모리 저장소도 감쌀 수 있어 Firebase 없이 테스트했습니다.
+  - Facade에서 확인하기: Facade는 화면이 부르는 흐름을 맡고, 연결처럼 저장 방식에 따른 사정은 데이터 층의 일이라 맞지 않습니다.
+  - Proxy: 구조는 같지만, Proxy는 원래 객체에 다가가는 것 자체를 대신 다룰 때(접근 제어, 늦은 생성) 씁니다. 여기서는 저장 기능에 연결 확인을 덧붙이는 것이라 Decorator로 보았습니다.
+- 읽기는 Decorator가 아니라 Firestore 저장소에서 서버 전용 읽기(`getDocFromServer`, `getDocsFromServer`)로 바꿨습니다. 연결이 끊기면 캐시 대신 오류를 내므로 화면이 "불러오지 못했습니다"로 안내합니다.
+
+### 구조
+
+```mermaid
+classDiagram
+  class ProblemRepository {
+    <<interface>>
+    +create(input)
+    +findAll()
+    +update(key, changes)
+    +saveReview(key, changes)
+    +remove(key)
+  }
+  class FirestoreProblemRepository
+  class MemoryProblemRepository
+  class OnlineOnlyProblemRepository {
+    -inner
+    -isOnline
+    +create(input)
+    +findAll()
+    +update(key, changes)
+    -checkOnline()
+  }
+  ProblemRepository <|.. FirestoreProblemRepository
+  ProblemRepository <|.. MemoryProblemRepository
+  ProblemRepository <|.. OnlineOnlyProblemRepository
+  OnlineOnlyProblemRepository o-- ProblemRepository : 감싼 저장소
+  FirestoreRepositoryFactory ..> OnlineOnlyProblemRepository : 감싸서 돌려줌
+  StudyFacade --> ProblemRepository
+```
+
+설정 저장소도 같은 구조입니다(`OnlineOnlySettingsRepository`가 `SettingsRepository`를 감쌈).
+
+### 참여 요소와 역할
+
+| 요소 | 패턴에서의 역할 | 위치 |
+|---|---|---|
+| `ProblemRepository`, `SettingsRepository` | Component. 저장소의 모양 | `src/domain/ports.ts` |
+| `FirestoreProblemRepository`, `FirestoreSettingsRepository` | ConcreteComponent. 실제로 Firestore에 읽고 씀 | `src/data/firestore/` |
+| `OnlineOnlyProblemRepository`, `OnlineOnlySettingsRepository` | Decorator. 감싼 저장소와 연결 확인 함수를 가지고, 쓰기 전에 연결을 확인함 | `src/data/decorators/` |
+| `offlineError` | 끊긴 연결의 오류. Firestore와 같은 코드(`unavailable`)라 화면은 같은 안내 문장을 보여 줌 | `src/data/decorators/offlineError.ts` |
+| `FirestoreRepositoryFactory` | Firestore 저장소를 Decorator로 감싸서 돌려줌. 연결 확인은 `navigator.onLine` | `src/data/firestore/FirestoreRepositoryFactory.ts` |
+| `ConnectionBanner` | 브라우저의 `online`, `offline` 이벤트를 받아 연결이 끊겼다는 안내 줄을 보여 줌 | `src/ui/components/ConnectionBanner.tsx` |
+
+### 핵심 코드
+
+`src/data/decorators/OnlineOnlyProblemRepository.ts`
+
+```ts
+async saveReview(key: string, changes: ReviewChanges): Promise<void> {
+  this.checkOnline()
+  return this.inner.saveReview(key, changes)
+}
+
+findAll(): Promise<Problem[]> {
+  return this.inner.findAll()
+}
+
+private checkOnline(): void {
+  if (!this.isOnline()) {
+    throw offlineError()
+  }
+}
+```
+
+`src/data/firestore/FirestoreRepositoryFactory.ts`
+
+```ts
+createProblemRepository(uid: string): ProblemRepository {
+  return new OnlineOnlyProblemRepository(new FirestoreProblemRepository(uid), isBrowserOnline)
+}
+```
+
+### 적용 전후
+
+| 항목 | 적용 전 (main `73e33d1`) | 적용 후 (PR #35) |
+|---|---|---|
+| 연결이 끊긴 뒤 저장 | 요청이 끝나지 않아 "저장하는 중..."에 멈춤 | 보내지 않고 바로 "…하지 못했습니다. 서버에 연결할 수 없습니다. 인터넷 연결을 확인해 주세요." |
+| 연결이 끊긴 뒤 화면 열기 | 캐시의 값이나 빈 목록을 보여 줄 수 있음 | "…을 불러오지 못했습니다. 서버에 연결할 수 없습니다. …" |
+| 연결 상태 안내 | 없음 | 화면 위쪽 안내 줄 |
+| 저장소를 쓰는 코드 | 해당 없음 | 바뀌지 않음(팩토리만 감싸서 돌려줌) |
+
+### 검증
+
+- `tests/unit/decorators.test.ts`(5개): 메모리 저장소를 감싸 검사했습니다.
+  - 연결이 끊기면 쓰기 6가지(등록, 수정, 기록, 숙달, 삭제, 다시 만들기)가 `unavailable` 오류로 실패하고 감싼 저장소의 데이터는 그대로입니다.
+  - 읽기는 연결 상태와 상관없이 넘기고, 다시 연결되면 쓰기도 넘깁니다.
+  - 실패한 쓰기의 안내 문장은 "서버에 연결할 수 없습니다. 인터넷 연결을 확인해 주세요."입니다.
+  - 설정 저장도 같습니다.
+  - Facade를 거친 기록과 등록이 실패하고, 실행 취소 이력에도 남지 않습니다.
+- 모두 95개가 통과했고, Rules 테스트 14개, 타입 검사, 린트, 빌드도 통과했습니다.
+- 화면(2026-12-10, 내장 브라우저, Firestore 저장소)
+  - 페이지 안에서 `navigator.onLine`을 `false`로 바꾸고 `offline` 이벤트를 보내자 안내 줄이 나왔습니다.
+  - 그 상태에서 기록, 삭제, 수정, 설정 저장, 등록이 모두 "…하지 못했습니다. 서버에 연결할 수 없습니다. 인터넷 연결을 확인해 주세요."로 안내되었습니다. 버튼은 멈추지 않았고, 화면도 성공한 것처럼 넘어가지 않았습니다.
+  - `online` 이벤트를 보내자 안내 줄이 사라졌습니다.
+  - Firestore의 `disableNetwork`로 앱의 연결을 끊고 문제 목록, 오늘의 복습, 통계를 열자 각각 "…을 불러오지 못했습니다. 서버에 연결할 수 없습니다. …"로 안내되었고 빈 목록은 나오지 않았습니다.
+  - 새로고침한 뒤 데이터가 그대로인 것을 확인했습니다(문제 4개, 기록 수와 메모, 설정 값).
+
+### 장점과 한계
+
+- 장점
+  - 저장 코드와 Facade를 고치지 않고 연결 확인을 덧붙였습니다. 메모리 저장소를 감싸 Firebase 없이 테스트했습니다.
+  - 연결이 끊긴 동안의 저장이 실패로 안내되고, 성공한 것처럼 보이지 않습니다.
+- 한계
+  - 연결 확인은 브라우저의 `navigator.onLine`을 믿습니다. 와이파이에는 붙어 있지만 인터넷이 안 되는 경우에는 `true`로 나와, 그때의 저장은 예전처럼 서버의 답을 기다립니다. 성공으로 보이지는 않지만 안내는 없습니다.
+  - 감싸는 메서드마다 넘기는 코드가 반복됩니다(저장소 메서드 9개 중 쓰기 6개).
+  - 서버 전용 읽기는 캐시를 쓰지 않아, 연결이 느리면 화면을 여는 데 더 오래 걸릴 수 있습니다.
