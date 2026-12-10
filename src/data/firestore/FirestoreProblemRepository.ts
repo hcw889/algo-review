@@ -2,8 +2,8 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
-  getDocs,
+  getDocFromServer,
+  getDocsFromServer,
   orderBy,
   query,
   serverTimestamp,
@@ -25,6 +25,7 @@ import {
 import type { ReviewChanges } from '../../domain/problem/problemRules.ts'
 import type { ProblemRepository } from '../../domain/ports.ts'
 
+// 연결이 끊겼을 때 캐시에 남은 값이나 빈 목록을 사실처럼 보여 주지 않도록 서버에서만 읽습니다.
 class FirestoreProblemRepository implements ProblemRepository {
   private readonly problems: CollectionReference
 
@@ -34,7 +35,7 @@ class FirestoreProblemRepository implements ProblemRepository {
 
   async create(input: ProblemInput): Promise<'created' | 'duplicate'> {
     const ref = doc(this.problems, makeProblemKey(input.platform, input.number))
-    const snapshot = await getDoc(ref)
+    const snapshot = await getDocFromServer(ref)
     if (snapshot.exists()) {
       return 'duplicate'
     }
@@ -56,20 +57,20 @@ class FirestoreProblemRepository implements ProblemRepository {
   }
 
   async findAll(): Promise<Problem[]> {
-    const snapshot = await getDocs(query(this.problems, orderBy('createdAt', 'desc')))
+    const snapshot = await getDocsFromServer(query(this.problems, orderBy('createdAt', 'desc')))
     // 서버 시각이 아직 정해지지 않은 문서도 읽을 수 있도록 예상 시각을 받습니다.
     return snapshot.docs.map((document) => toProblem(document.id, document.data({ serverTimestamps: 'estimate' })))
   }
 
   async findDue(before: Date): Promise<Problem[]> {
-    const snapshot = await getDocs(
+    const snapshot = await getDocsFromServer(
       query(this.problems, where('nextReviewAt', '<', Timestamp.fromDate(before)), orderBy('nextReviewAt')),
     )
     return snapshot.docs.map((document) => toProblem(document.id, document.data({ serverTimestamps: 'estimate' })))
   }
 
   async findByKey(key: string): Promise<Problem | null> {
-    const snapshot = await getDoc(doc(this.problems, key))
+    const snapshot = await getDocFromServer(doc(this.problems, key))
     if (!snapshot.exists()) {
       return null
     }
