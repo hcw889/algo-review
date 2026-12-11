@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { ProblemInput } from '../../src/domain/problem/problem.ts'
-import type { ProblemRepository, SettingsRepository } from '../../src/domain/ports.ts'
+import type { ProblemSetInput } from '../../src/domain/problemSet/problemSet.ts'
+import type { ProblemRepository, ProblemSetRepository, SettingsRepository } from '../../src/domain/ports.ts'
 import { getErrorMessage } from '../../src/data/firebase/errorMessage.ts'
 import OnlineOnlyProblemRepository from '../../src/data/decorators/OnlineOnlyProblemRepository.ts'
+import OnlineOnlyProblemSetRepository from '../../src/data/decorators/OnlineOnlyProblemSetRepository.ts'
 import OnlineOnlySettingsRepository from '../../src/data/decorators/OnlineOnlySettingsRepository.ts'
 import MemoryRepositoryFactory from '../../src/data/memory/MemoryRepositoryFactory.ts'
 import type { RepositoryFactory } from '../../src/data/RepositoryFactory.ts'
@@ -32,6 +34,10 @@ class OnlineOnlyMemoryFactory implements RepositoryFactory {
 
   createSettingsRepository(uid: string): SettingsRepository {
     return new OnlineOnlySettingsRepository(memory.createSettingsRepository(uid), isOnline)
+  }
+
+  createProblemSetRepository(uid: string): ProblemSetRepository {
+    return new OnlineOnlyProblemSetRepository(memory.createProblemSetRepository(uid), isOnline)
   }
 }
 
@@ -92,6 +98,29 @@ describe('OnlineOnlySettingsRepository', () => {
     online = true
     await settings.saveScheduleType('result')
     expect(await settings.getScheduleType()).toBe('result')
+  })
+})
+
+describe('OnlineOnlyProblemSetRepository', () => {
+  it('연결이 끊기면 문제집 쓰기만 막고 읽기는 넘긴다', async () => {
+    const setInput: ProblemSetInput = {
+      title: '그래프 기초',
+      isPublic: true,
+      items: [{ platform: 'boj', number: '1260', title: 'DFS와 BFS' }],
+    }
+    const sets = new OnlineOnlyProblemSetRepository(memory.createProblemSetRepository('userA'), isOnline)
+    await sets.create(setInput)
+    const [saved] = await sets.findMine()
+
+    online = false
+    await expect(sets.create({ ...setInput, title: '새 문제집' })).rejects.toMatchObject(offline)
+    await expect(sets.update(saved.id, { ...setInput, title: '바꾼 이름' })).rejects.toMatchObject(offline)
+    await expect(sets.remove(saved.id)).rejects.toMatchObject(offline)
+
+    // 읽기는 그대로 되고, 데이터는 바뀌지 않았습니다.
+    expect((await sets.findMine()).map((problemSet) => problemSet.title)).toEqual(['그래프 기초'])
+    expect(await sets.findPublic()).toHaveLength(1)
+    expect((await sets.findById(saved.id))?.title).toBe('그래프 기초')
   })
 })
 
