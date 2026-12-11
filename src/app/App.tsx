@@ -6,6 +6,10 @@ import ProblemCreatePage from '../ui/pages/ProblemCreatePage.tsx'
 import ProblemDetailPage from '../ui/pages/ProblemDetailPage.tsx'
 import ProblemEditPage from '../ui/pages/ProblemEditPage.tsx'
 import ProblemListPage from '../ui/pages/ProblemListPage.tsx'
+import ProblemSetCreatePage from '../ui/pages/ProblemSetCreatePage.tsx'
+import ProblemSetDetailPage from '../ui/pages/ProblemSetDetailPage.tsx'
+import ProblemSetEditPage from '../ui/pages/ProblemSetEditPage.tsx'
+import ProblemSetListPage from '../ui/pages/ProblemSetListPage.tsx'
 import SettingsPage from '../ui/pages/SettingsPage.tsx'
 import SignupPage from '../ui/pages/SignupPage.tsx'
 import StatsPage from '../ui/pages/StatsPage.tsx'
@@ -33,6 +37,10 @@ function App() {
         <Route path="/problems/new" element={<ProblemCreatePage />} />
         <Route path="/problems/:problemKey" element={<ProblemDetailPage />} />
         <Route path="/problems/:problemKey/edit" element={<ProblemEditPage />} />
+        <Route path="/sets" element={<ProblemSetListPage />} />
+        <Route path="/sets/new" element={<ProblemSetCreatePage />} />
+        <Route path="/sets/:setId" element={<ProblemSetDetailPage />} />
+        <Route path="/sets/:setId/edit" element={<ProblemSetEditPage />} />
         <Route path="/stats" element={<StatsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
