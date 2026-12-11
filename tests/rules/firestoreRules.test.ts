@@ -7,13 +7,17 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing'
 import {
+  collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  query,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   type DocumentData,
   type Firestore,
 } from 'firebase/firestore'
@@ -210,5 +214,107 @@ describe('문제 문서 서비스 규칙', () => {
 
     await assertSucceeds(deleteDoc(problem))
     await assertSucceeds(setDoc(problem, newProblem(solved)))
+  })
+})
+
+const setPath = 'problemSets/set1'
+const dfs = { platform: 'boj', number: '1260', title: 'DFS와 BFS' }
+
+// 앱이 문제집을 만들 때 보내는 것과 같은 필드 6개입니다. 계정 A가 만든 공개 문제집입니다.
+function newSet(changes: DocumentData = {}): DocumentData {
+  return {
+    ownerId: 'userA',
+    title: '그래프 기초',
+    isPublic: true,
+    items: [dfs],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...changes,
+  }
+}
+
+function savedSet(changes: DocumentData = {}): DocumentData {
+  return newSet({ createdAt: pastTime, updatedAt: pastTime, ...changes })
+}
+
+describe('문제집 문서 접근 권한', () => {
+  it('만든 사람은 문제집을 만들고, 읽고, 고치고, 지울 수 있다', async () => {
+    const problemSet = doc(userA(), setPath)
+    await assertSucceeds(setDoc(problemSet, newSet()))
+    await assertSucceeds(getDoc(problemSet))
+    const virus = { platform: 'boj', number: '2606', title: '바이러스' }
+    await assertSucceeds(
+      updateDoc(problemSet, { title: '그래프 심화', isPublic: false, items: [dfs, virus], updatedAt: serverTimestamp() }),
+    )
+    await assertSucceeds(deleteDoc(problemSet))
+  })
+
+  it('공개 문제집은 로그인한 다른 사용자(계정 B)가 읽을 수 있지만 고치거나 지울 수 없다', async () => {
+    await seed(setPath, savedSet())
+    await assertSucceeds(getDoc(doc(userB(), setPath)))
+    await assertFails(updateDoc(doc(userB(), setPath), { title: 'B가 바꾼 이름', updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(doc(userB(), setPath), { isPublic: false, updatedAt: serverTimestamp() }))
+    await assertFails(deleteDoc(doc(userB(), setPath)))
+    await assertFails(setDoc(doc(userB(), setPath), newSet({ ownerId: 'userB' })))
+  })
+
+  it('비공개 문제집은 만든 사람만 읽을 수 있다', async () => {
+    await seed(setPath, savedSet({ isPublic: false }))
+    await assertSucceeds(getDoc(doc(userA(), setPath)))
+    await assertFails(getDoc(doc(userB(), setPath)))
+  })
+
+  it('비로그인은 공개 문제집도 읽지 못하고 만들지도 못한다', async () => {
+    await seed(setPath, savedSet())
+    await assertFails(getDoc(doc(guest(), setPath)))
+    await assertFails(getDocs(query(collection(guest(), 'problemSets'), where('isPublic', '==', true))))
+    await assertFails(setDoc(doc(guest(), 'problemSets/set2'), newSet()))
+  })
+
+  it('목록 쿼리는 공개된 것만 또는 내 것만 고르는 조건이 있을 때만 허용된다', async () => {
+    await seed('problemSets/public', savedSet())
+    await seed('problemSets/private', savedSet({ isPublic: false }))
+    await assertSucceeds(getDocs(query(collection(userB(), 'problemSets'), where('isPublic', '==', true))))
+    await assertSucceeds(getDocs(query(collection(userA(), 'problemSets'), where('ownerId', '==', 'userA'))))
+    // 계정 A의 비공개 문제집이 섞일 수 있는 쿼리는 거절됩니다.
+    await assertFails(getDocs(query(collection(userB(), 'problemSets'), where('ownerId', '==', 'userA'))))
+    await assertFails(getDocs(collection(userB(), 'problemSets')))
+  })
+
+  it('없는 문제집을 읽으면 로그인한 사용자는 빈 결과를 받고, 비로그인은 거절된다', async () => {
+    await assertSucceeds(getDoc(doc(userB(), 'problemSets/missing')))
+    await assertFails(getDoc(doc(guest(), 'problemSets/missing')))
+  })
+})
+
+describe('문제집 문서 서비스 규칙', () => {
+  it('다른 사람을 만든 사람으로 적어서 만들 수 없다', async () => {
+    await assertFails(setDoc(doc(userB(), 'problemSets/set2'), newSet()))
+    await assertSucceeds(setDoc(doc(userB(), 'problemSets/set2'), newSet({ ownerId: 'userB' })))
+  })
+
+  it('이름, 담은 문제 수, 공개 여부, 필드, 만든 시각이 맞지 않으면 만들 수 없다', async () => {
+    const problemSet = doc(userA(), setPath)
+    const tooMany: DocumentData[] = []
+    for (let number = 1000; number <= 1030; number += 1) {
+      tooMany.push({ platform: 'boj', number: String(number), title: '문제' })
+    }
+    await assertFails(setDoc(problemSet, newSet({ title: '' })))
+    await assertFails(setDoc(problemSet, newSet({ title: 'a'.repeat(51) })))
+    await assertFails(setDoc(problemSet, newSet({ items: [] })))
+    await assertFails(setDoc(problemSet, newSet({ items: tooMany })))
+    await assertFails(setDoc(problemSet, newSet({ isPublic: 'yes' })))
+    await assertFails(setDoc(problemSet, newSet({ likes: 0 })))
+    await assertFails(setDoc(problemSet, newSet({ createdAt: pastTime })))
+    await assertSucceeds(setDoc(problemSet, newSet({ title: 'a'.repeat(50), items: tooMany.slice(0, 30) })))
+  })
+
+  it('만든 사람과 만든 시각은 바꿀 수 없고, 고칠 때마다 수정 시각을 요청 시각으로 적어야 한다', async () => {
+    await seed(setPath, savedSet())
+    const problemSet = doc(userA(), setPath)
+    await assertFails(updateDoc(problemSet, { ownerId: 'userB', updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(problemSet, { createdAt: serverTimestamp(), updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(problemSet, { title: '이름만 바꿈' }))
+    await assertSucceeds(updateDoc(problemSet, { title: '이름만 바꿈', updatedAt: serverTimestamp() }))
   })
 })

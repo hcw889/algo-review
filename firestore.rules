@@ -3,6 +3,10 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
     function isOwner(uid) {
       return request.auth != null && request.auth.uid == uid;
     }
@@ -62,6 +66,17 @@ service cloud.firestore {
         || (before.state != 'mastered' && after.state == 'mastered' && isMasteryAllowed(before, after));
     }
 
+    // 문제집에 담은 문제 목록도 원소를 하나씩 검사할 수 없어서 개수만 검사합니다.
+    function isValidProblemSet(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'isPublic', 'items', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'isPublic', 'items', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 50
+        && data.isPublic is bool
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 30
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
     match /users/{uid} {
       allow read: if isOwner(uid);
       allow create: if isOwner(uid)
@@ -92,6 +107,23 @@ service cloud.firestore {
           && isAllowedStateChange(resource.data, request.resource.data);
         allow delete: if isOwner(uid);
       }
+    }
+
+    match /problemSets/{setId} {
+      // 공개 문제집은 로그인한 사용자 누구나, 비공개 문제집은 만든 사람만 읽습니다.
+      // 없는 문제집을 열면 거절 대신 빈 결과를 받도록 resource == null도 허용합니다.
+      allow read: if isSignedIn()
+        && (resource == null || resource.data.isPublic == true || resource.data.ownerId == request.auth.uid);
+      allow create: if isOwner(request.resource.data.ownerId)
+        && isValidProblemSet(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      // 만든 사람만 고칠 수 있고, 만든 사람과 만든 시각은 바꿀 수 없습니다.
+      allow update: if isOwner(resource.data.ownerId)
+        && isValidProblemSet(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'isPublic', 'items', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isOwner(resource.data.ownerId);
     }
   }
 }

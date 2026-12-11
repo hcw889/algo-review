@@ -40,6 +40,7 @@ function AppLayout() {
           문제 목록
         </NavLink>
         <NavLink to="/problems/new">문제 등록</NavLink>
+        <NavLink to="/sets">문제집</NavLink>
         <NavLink to="/stats">통계</NavLink>
         <NavLink to="/settings">설정</NavLink>
       </nav>

@@ -181,6 +181,8 @@ Facade를 적용한 뒤(PR #21)에는 화면 대신 `StudyFacade`가 팩토리�
 
 Decorator를 적용한 뒤(PR #35)에는 `FirestoreRepositoryFactory`가 Firestore 저장소를 연결 확인 Decorator로 감싸서 돌려줍니다. 팩토리를 쓰는 쪽은 그대로입니다.
 
+문제집 기능을 더하면서(PR #37) 추상 제품 `ProblemSetRepository`와 팩토리 메서드 `createProblemSetRepository`를 더했습니다. 팩토리 인터페이스에 메서드가 하나 늘어서, 이 인터페이스를 따르는 팩토리 세 곳을 모두 고쳐야 했습니다(Firestore용, 메모리용, Decorator 테스트 안의 팩토리). 팩토리를 쓰는 `StudyFacade`는 생성자에 한 줄을 더했고, 화면과 `createStudyFacade`는 그대로입니다. 메모리용 팩토리는 Firestore의 `problemSets` 컬렉션처럼 모든 사용자가 함께 쓰는 `Map` 하나를 문제집 저장소에 넘깁니다.
+
 ### 핵심 코드
 
 `src/data/RepositoryFactory.ts`, `src/app/repositories.ts`
@@ -226,7 +228,7 @@ repositoryFactory.createProblemRepository(user.uid).findAll()
 ### 장점과 한계
 
 - 장점: 화면은 인터페이스만 알고, 저장 방식은 한곳에서 바꿉니다. 메모리 저장소로 저장이 들어간 흐름도 빠르게 테스트할 수 있습니다.
-- 한계: 저장소마다 Firestore와 메모리 두 구현을 같은 동작(정렬 순서, 없는 문제를 고칠 때의 오류 등)으로 맞춰 유지해야 합니다. 메모리 저장소는 Security Rules를 흉내 내지 않으므로 권한은 Rules 테스트로 따로 확인해야 합니다. 또 화면이 아직 저장소와 도메인 규칙(`applyReview`)을 직접 조합하고 있어서, 이 부분은 다음 패턴인 Facade로 묶습니다.
+- 한계: 저장소마다 Firestore와 메모리 두 구현을 같은 동작(정렬 순서, 없는 문제를 고칠 때의 오류 등)으로 맞춰 유지해야 합니다. 새 종류의 저장소를 더하려면 팩토리 인터페이스와 구체 팩토리를 모두 고쳐야 합니다(PR #37에서 문제집 저장소를 더할 때 세 곳). 메모리 저장소는 Security Rules를 흉내 내지 않으므로 권한은 Rules 테스트로 따로 확인해야 합니다. 또 화면이 아직 저장소와 도메인 규칙(`applyReview`)을 직접 조합하고 있어서, 이 부분은 다음 패턴인 Facade로 묶습니다.
 
 ## Facade: 화면이 부르는 창구를 하나로 모으기
 
@@ -315,6 +317,8 @@ Command를 적용한 뒤(PR #29)에는 Facade가 기록, 수정, 삭제를 명�
 
 Observer를 적용한 뒤(PR #31)에는 Facade가 기록과 숙달 뒤에 이벤트를 알리고(`EventBus`), 알림 구독(`watchNotices`)과 통계(`getStats`)를 화면에 줍니다.
 
+문제집 기능을 더하면서(PR #37) 문제집 메서드 다섯 개(`getProblemSets`, `getProblemSet`, `createProblemSet`, `editProblemSet`, `deleteProblemSet`)를 더했습니다. 화면은 이번에도 Facade만 부릅니다. 다른 사용자의 문제집을 고치거나 지우는 요청은 Facade가 안내 문장으로 막고, 서버에서는 Rules가 거절합니다.
+
 ### 핵심 코드
 
 `src/services/StudyFacade.ts`의 복습 기록
@@ -387,7 +391,7 @@ onSaved({ ...problem, ...changes })
 ### 장점과 한계
 
 - 장점: 화면 코드에는 "무엇을 할지"만 남고, 규칙과 순서는 Facade 한곳에 있습니다. 메모리 저장소로 화면이 하던 흐름을 그대로 테스트할 수 있고, 화면에만 있던 숙달 잠금을 저장 코드에서도 지킵니다.
-- 한계: 기능이 늘수록 Facade의 메서드가 많아져 클래스가 커질 수 있습니다. 화면은 버튼을 보여 줄지 정하려고 규칙 함수를 여전히 직접 읽습니다. Facade 안의 입력 검사는 아직 if문을 나열한 것이라 다음 패턴인 Chain of Responsibility로 단계를 나누고, 상태 규칙은 State 패턴으로 옮깁니다.
+- 한계: 기능이 늘수록 Facade의 메서드가 많아져 클래스가 커질 수 있습니다(문제집 메서드를 더한 PR #37 뒤 공개 메서드 20개). 화면은 버튼을 보여 줄지 정하려고 규칙 함수를 여전히 직접 읽습니다. Facade 안의 입력 검사는 아직 if문을 나열한 것이라 다음 패턴인 Chain of Responsibility로 단계를 나누고, 상태 규칙은 State 패턴으로 옮깁니다.
 
 ## Chain of Responsibility: 입력 검사를 단계로 나눠 잇기
 
@@ -1381,6 +1385,8 @@ classDiagram
 | `offlineError` | 끊긴 연결의 오류. Firestore와 같은 코드(`unavailable`)라 화면은 같은 안내 문장을 보여 줌 | `src/data/decorators/offlineError.ts` |
 | `FirestoreRepositoryFactory` | Firestore 저장소를 Decorator로 감싸서 돌려줌. 연결 확인은 `navigator.onLine` | `src/data/firestore/FirestoreRepositoryFactory.ts` |
 | `ConnectionBanner` | 브라우저의 `online`, `offline` 이벤트를 받아 연결이 끊겼다는 안내 줄을 보여 줌 | `src/ui/components/ConnectionBanner.tsx` |
+
+문제집 기능을 더하면서(PR #37) 문제집 저장소도 같은 방식으로 `OnlineOnlyProblemSetRepository`로 감쌌습니다. 연결이 끊긴 동안 문제집 만들기, 수정, 삭제는 바로 실패로 안내되고, 읽기는 감싼 저장소에 그대로 넘깁니다.
 
 ### 핵심 코드
 
