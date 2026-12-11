@@ -19,11 +19,17 @@ import {
 import { duplicateMessage } from '../domain/problem/validation/DuplicateHandler.ts'
 import type ValidationHandler from '../domain/problem/validation/ValidationHandler.ts'
 import { createEditChain, createRegisterChain } from '../domain/problem/validation/validationChains.ts'
+import {
+  isOwnedBy,
+  validateProblemSetInput,
+  type ProblemSet,
+  type ProblemSetInput,
+} from '../domain/problemSet/problemSet.ts'
 import { parseMinutes } from '../domain/review/reviewInput.ts'
 import { startOfTomorrow, type ScheduleType } from '../domain/review/schedule.ts'
 import { strategyFor } from '../domain/review/schedule/scheduleStrategies.ts'
 import { calculateStreak } from '../domain/review/streak.ts'
-import type { ProblemRepository, SettingsRepository } from '../domain/ports.ts'
+import type { ProblemRepository, ProblemSetRepository, SettingsRepository } from '../domain/ports.ts'
 import type { RepositoryFactory } from '../data/RepositoryFactory.ts'
 import type CommandHistory from './commands/CommandHistory.ts'
 import DeleteProblemCommand from './commands/DeleteProblemCommand.ts'
@@ -63,18 +69,27 @@ export interface StudyStats {
   streak: number
 }
 
+export interface ProblemSetLists {
+  mine: ProblemSet[]
+  shared: ProblemSet[]
+}
+
 // 화면이 부르는 하나뿐인 창구입니다. 입력 검사, 상태 규칙, 복습일 계산, 저장소, 작업 이력, 알림을 뒤에 숨깁니다.
 class StudyFacade {
+  private readonly uid: string
   private readonly problems: ProblemRepository
   private readonly settings: SettingsRepository
+  private readonly problemSets: ProblemSetRepository
   private readonly registerChecks: ValidationHandler
   private readonly editChecks: ValidationHandler
   private readonly history: CommandHistory
   private readonly events: EventBus
 
   constructor(factory: RepositoryFactory, uid: string, history: CommandHistory, events: EventBus) {
+    this.uid = uid
     this.problems = factory.createProblemRepository(uid)
     this.settings = factory.createSettingsRepository(uid)
+    this.problemSets = factory.createProblemSetRepository(uid)
     this.registerChecks = createRegisterChain(this.problems)
     this.editChecks = createEditChain()
     this.history = history
@@ -225,6 +240,50 @@ class StudyFacade {
 
   saveScheduleType(scheduleType: ScheduleType): Promise<void> {
     return this.settings.saveScheduleType(scheduleType)
+  }
+
+  // 내 문제집과, 다른 사용자가 공개한 문제집을 나눠서 돌려줍니다.
+  async getProblemSets(): Promise<ProblemSetLists> {
+    const [mine, publicSets] = await Promise.all([this.problemSets.findMine(), this.problemSets.findPublic()])
+    return { mine, shared: publicSets.filter((problemSet) => !isOwnedBy(problemSet, this.uid)) }
+  }
+
+  getProblemSet(id: string): Promise<ProblemSet | null> {
+    return this.problemSets.findById(id)
+  }
+
+  // 입력이 잘못되었으면 안내 문장을, 저장하면 빈 문자열을 돌려줍니다.
+  async createProblemSet(values: ProblemSetInput): Promise<string> {
+    const input: ProblemSetInput = { ...values, title: values.title.trim() }
+    const message = validateProblemSetInput(input)
+    if (message !== '') {
+      return message
+    }
+    await this.problemSets.create(input)
+    return ''
+  }
+
+  // 화면에서 버튼을 숨기는 것과 따로 Facade도 다른 사용자의 문제집은 고치지 않습니다. 서버에서는 Rules가 거절합니다.
+  async editProblemSet(problemSet: ProblemSet, values: ProblemSetInput): Promise<string> {
+    if (!isOwnedBy(problemSet, this.uid)) {
+      return '다른 사용자의 문제집은 고칠 수 없습니다.'
+    }
+    const input: ProblemSetInput = { ...values, title: values.title.trim() }
+    const message = validateProblemSetInput(input)
+    if (message !== '') {
+      return message
+    }
+    await this.problemSets.update(problemSet.id, input)
+    return ''
+  }
+
+  // 문제집 삭제는 실행 취소 대상이 아닙니다.
+  async deleteProblemSet(problemSet: ProblemSet): Promise<string> {
+    if (!isOwnedBy(problemSet, this.uid)) {
+      return '다른 사용자의 문제집은 지울 수 없습니다.'
+    }
+    await this.problemSets.remove(problemSet.id)
+    return ''
   }
 
   // 알림은 저장이 끝난 뒤의 일입니다. 목록을 읽지 못하거나 구독자에서 오류가 나도 저장은 성공으로 둡니다.
