@@ -2,7 +2,7 @@
 
 푼 알고리즘 문제를 기록하면 풀이 결과에 따라 다음 복습일을 계산해 오늘 복습할 문제를 보여 주는 웹 서비스입니다. 초급프로젝트(2026-2학기) Term Project입니다.
 
-- 배포 주소: JCloud 서버에 배포한 뒤 [배포](#배포)에 적습니다.
+- 배포 주소: <http://s.jedutools.io:23137/>
 - 채점용 테스트 계정: LMS 제출란에 적습니다([로그인 방법](#로그인-방법)).
 
 ## 서비스 소개
@@ -149,4 +149,63 @@ GitHub Actions(`.github/workflows/ci.yml`)가 main에 push할 때와 Pull Reques
 
 ## 배포
 
-JCloud 서버의 Nginx로 배포합니다. 절차와 주소는 배포 단계에서 적습니다.
+JCloud VM의 Nginx가 빌드 결과(`dist/`)를 정적 파일로 내려 줍니다. 서버 코드는 없고, 로그인과 데이터 요청은 브라우저가 Firebase로 직접 보냅니다([docs/architecture.md](docs/architecture.md)).
+
+- 배포 주소: <http://s.jedutools.io:23137/> (2026-12-12 배포)
+- JCloud VM에는 전용 공인 IP가 없습니다. 공용 주소 `s.jedutools.io`의 포트가 VM의 내부 포트로 연결됩니다(포트 포워딩). 연결된 포트는 JCloud 인스턴스 세부 정보의 "접속 주소"에서 확인합니다. 이 서비스는 VM의 80번 포트(Nginx)가 공인 포트 23137로 연결되어 있어서 주소에 `:23137`이 붙습니다.
+- SSH도 같은 방식으로 연결됩니다. 아래 명령의 `<SSH 공인 포트>`에는 "접속 주소"에서 SSH 내부 포트에 연결된 공인 포트를, `<서버 주소>`에는 `s.jedutools.io`를 넣습니다.
+
+### 처음 한 번: 서버 준비
+
+Ubuntu VM의 SSH 터미널에서 실행합니다. 서버에는 Node.js가 필요 없습니다.
+
+```bash
+sudo apt update
+sudo apt install -y nginx curl nano ufw
+sudo systemctl enable --now nginx
+sudo mkdir -p /var/www/algo-review
+sudo chown -R $USER:$USER /var/www/algo-review
+```
+
+PC에서 Nginx 설정 파일 [deploy/nginx-algo-review.conf](deploy/nginx-algo-review.conf)를 서버의 홈 폴더로 올립니다. `<SSH 공인 포트>`, `<키 파일>`, `<사용자>`, `<서버 주소>`는 각자의 값으로 바꿉니다. scp는 Git Bash와 PowerShell에서 모두 실행됩니다.
+
+```bash
+scp -P <SSH 공인 포트> -i "<키 파일>" deploy/nginx-algo-review.conf "<사용자>@<서버 주소>:~/"
+```
+
+서버에서 이 설정을 기본 사이트 대신 켭니다. 이 설정은 `/assets/` 밖의 주소에서 파일이 없으면 `index.html`을 돌려주므로, `/problems/boj-1000` 같은 주소에서 새로고침해도 화면이 나옵니다.
+
+```bash
+sudo cp ~/nginx-algo-review.conf /etc/nginx/sites-available/algo-review
+sudo ln -s /etc/nginx/sites-available/algo-review /etc/nginx/sites-enabled/algo-review
+sudo rm /etc/nginx/sites-enabled/default
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+방화벽(UFW)은 SSH가 쓰는 포트를 먼저 허용한 뒤 켭니다. 순서가 바뀌면 SSH 접속이 끊길 수 있습니다. JCloud VM의 sshd는 22번이 아닌 포트에서 접속을 받을 수 있으므로, 첫 줄로 sshd가 듣는 포트를 확인해 둘째 줄의 `<SSH 내부 포트>`에 넣습니다. JCloud 보안 그룹의 수신 규칙에서도 이 포트와 80번이 허용되어 있어야 합니다.
+
+```bash
+sudo ss -tlnp | grep sshd
+sudo ufw allow <SSH 내부 포트>/tcp
+sudo ufw allow 'Nginx Full'
+sudo ufw enable
+```
+
+### 배포할 때마다: 빌드와 올리기
+
+PC에서 빌드한 뒤 `dist` 안의 파일을 `/var/www/algo-review/` 바로 아래로 올립니다(`dist` 폴더째가 아니라 `dist/.`).
+
+```bash
+npm run build
+scp -P <SSH 공인 포트> -i "<키 파일>" -r dist/. "<사용자>@<서버 주소>:/var/www/algo-review/"
+```
+
+`~/.ssh/config`에 서버를 `Host`로 등록해 두었다면 `scp -r dist/. <Host 이름>:/var/www/algo-review/`처럼 줄여 쓸 수 있습니다. scp는 이전 빌드의 `assets` 파일을 지우지 않습니다. 새 `index.html`은 새 파일만 가리키므로 동작에는 문제가 없습니다.
+
+올린 뒤 Git Bash에서 응답을 확인합니다(PowerShell에서는 `curl` 대신 `curl.exe`). 확인한 결과는 [docs/verification.md](docs/verification.md)에 있습니다.
+
+```bash
+curl -I http://s.jedutools.io:23137/                        # 200, Cache-Control: no-cache
+curl -I http://s.jedutools.io:23137/problems/boj-1000       # 200 (index.html)
+curl -I http://s.jedutools.io:23137/assets/no-such-file.js  # 404
+```
